@@ -17,6 +17,7 @@
      data-key-url="{% url 'chat:api_room_key' %}"
      data-messages-url="{% url 'chat:api_messages' %}"
      data-settings-url="{% url 'chat:api_settings' %}"
+     data-owner-url="{% url 'chat:api_owner' %}"
      data-logout-url="{% url 'accounts:logout' %}"
      data-password-url="{% url 'accounts:password_change' %}">
 
@@ -137,6 +138,24 @@
                             <span class="label" id="retention-label">مدت نگهداری پیام‌ها</span>
                             <div id="retention" class="seg" role="radiogroup" aria-labelledby="retention-label"></div>
                         </div>
+                        <details id="people-details">
+                            <summary class="text-btn pointer">اعضا و دعوت</summary>
+                            <p id="people-count" class="help my-2"></p>
+                            <ul id="people" class="people"></ul>
+                            <div id="invite-fresh" class="invite-fresh" hidden>
+                                <p class="help">کد دعوت (فقط همین یک بار نشون داده می‌شه):</p>
+                                <code id="invite-code" dir="ltr"></code>
+                                <button id="invite-copy" type="button" class="btn quiet sm">کپی</button>
+                            </div>
+                            <ul id="invites" class="people"></ul>
+                            <button id="invite-make" type="button" class="btn quiet sm">ساخت کد دعوت (۴۸ ساعته)</button>
+                            <p class="help my-2">غیرفعال کردن یه عضو جلوی ورودش رو می‌گیره ولی رمز چت‌روم رو می‌دونه: بعدش رمز چت‌روم رو هم عوض کن.</p>
+                        </details>
+                        <details id="backup-details">
+                            <summary class="text-btn pointer">پشتیبان‌گیری</summary>
+                            <p class="help my-2">یه فایل JSON از همه‌چیز (پیام‌ها همچنان رمزشده‌ان). چون شامل هش رمز حساب‌هاست، جایی امن نگهش دار و برای کسی نفرست.</p>
+                            <form method="post" action="{% url 'chat:backup' %}">{% csrf_token %}<button type="submit" class="btn quiet sm">دانلود فایل پشتیبان</button></form>
+                        </details>
                         <details id="key-details">
                             <summary class="text-btn pointer">عوض کردن رمز چت‌روم</summary>
                             <p class="help my-2">وقتی کسی از گروه بیرون می‌ره این کار رو بکن. همه‌ی پیام‌های قبلی پاک می‌شن.</p>

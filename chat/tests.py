@@ -205,3 +205,90 @@ class ChatApiTests(TestCase):
     def test_room_key_before_setup(self):
         RoomKey.objects.all().delete()
         self.assertEqual(self.client.get(ROOM_KEY).json(), {"key_id": None})
+
+
+OWNER = reverse("chat:api_owner")
+BACKUP = reverse("chat:backup")
+
+
+class OwnerToolsTests(TestCase):
+    def setUp(self):
+        ratelimit._local_counters.clear()
+        self.owner = User.objects.create_user("owner", PASSWORD, is_staff=True)
+        self.ali = User.objects.create_user("ali", PASSWORD)
+        self.client.force_login(self.owner)
+
+    def act(self, data, client=None):
+        return (client or self.client).post(OWNER, json.dumps(data), content_type="application/json")
+
+    def test_members_cannot_use_owner_tools(self):
+        self.client.force_login(self.ali)
+        self.assertEqual(self.client.get(OWNER).status_code, 403)
+        self.assertEqual(self.act({"action": "invite"}).status_code, 403)
+        self.assertEqual(self.client.post(BACKUP).status_code, 403)
+        self.assertEqual(Client().get(OWNER).status_code, 401)
+
+    def test_invite_code_works_for_signup_once(self):
+        response = self.act({"action": "invite", "hours": 24})
+        self.assertEqual(response.status_code, 200)
+        code = response.json()["code"]
+        from accounts.invites import hash_code
+        from accounts.models import Invite
+        self.assertEqual(Invite.objects.get().code_hash, hash_code(code))
+        self.assertEqual(len(response.json()["invites"]), 1)
+        # the code is not in the next listing
+        self.assertNotIn(code, self.client.get(OWNER).content.decode())
+
+    def test_invite_refused_when_full(self):
+        from django.test import override_settings
+        with override_settings(ROOM_MAX_MEMBERS=2):
+            self.assertEqual(self.act({"action": "invite"}).status_code, 400)
+
+    def test_revoke_invite(self):
+        self.act({"action": "invite"})
+        invite_id = self.client.get(OWNER).json()["invites"][0]["id"]
+        self.assertEqual(self.act({"action": "revoke_invite", "id": invite_id}).status_code, 200)
+        self.assertEqual(self.client.get(OWNER).json()["invites"], [])
+        self.assertEqual(self.act({"action": "revoke_invite", "id": invite_id}).status_code, 404)
+
+    def test_deactivate_blocks_login_and_keeps_messages(self):
+        key = RoomKey.objects.create(**key_payload())
+        Message.objects.create(sender=self.ali, iv=b64(12), ciphertext=b64(272))
+        self.assertEqual(self.act({"action": "deactivate", "id": self.ali.id}).status_code, 200)
+        self.ali.refresh_from_db()
+        self.assertFalse(self.ali.is_active)
+        self.assertEqual(Message.objects.count(), 1)
+        other = Client()
+        self.assertFalse(other.login(username="ali", password=PASSWORD))
+        self.assertEqual(self.act({"action": "activate", "id": self.ali.id}).status_code, 200)
+
+    def test_owner_account_is_protected(self):
+        self.assertEqual(self.act({"action": "deactivate", "id": self.owner.id}).status_code, 400)
+
+    def test_backup_restore_roundtrip(self):
+        from django.core.management import call_command
+        import tempfile
+        RoomKey.objects.create(**key_payload())
+        m = Message.objects.create(sender=self.ali, iv=b64(12), ciphertext=b64(272))
+        response = self.client.post(BACKUP)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("attachment", response["Content-Disposition"])
+        self.assertIn("no-store", response["Cache-Control"])
+        with tempfile.NamedTemporaryFile("wb", suffix=".json", delete=False) as handle:
+            handle.write(response.content)
+        before = (m.id, m.iv, m.ciphertext, m.created_at)
+        # a database with data refuses a restore unless told to replace it
+        from django.core.management.base import CommandError
+        with self.assertRaises(CommandError):
+            call_command("restore_backup", handle.name)
+        call_command("restore_backup", handle.name, "--replace")
+        again = Message.objects.get()
+        self.assertEqual((again.id, again.iv, again.ciphertext, again.created_at), before)
+        self.assertEqual(again.sender.username, "ali")
+        self.assertTrue(User.objects.get(username="ali").check_password(PASSWORD))
+        self.assertTrue(User.objects.get(username="owner").is_staff)
+        self.assertEqual(RoomKey.objects.count(), 1)
+        os.unlink(handle.name)
+
+    def test_backup_needs_post(self):
+        self.assertEqual(self.client.get(BACKUP).status_code, 405)

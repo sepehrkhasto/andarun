@@ -18,6 +18,7 @@ const URLS = {
     key: app.dataset.keyUrl,
     messages: app.dataset.messagesUrl,
     settings: app.dataset.settingsUrl,
+    owner: app.dataset.ownerUrl,
 };
 const CSRF = document.querySelector('meta[name="csrf-token"]').content;
 
@@ -200,6 +201,8 @@ function lock(reason) {
     clearTimeout(idleTimer);
     $("messages").replaceChildren();          // decrypted text leaves the page
     $("members").replaceChildren();
+    $("invite-code").textContent = "";        // a fresh invite code must not outlive the unlocked room
+    $("invite-fresh").hidden = true;
     $("compose-text").value = "";
     cancelReply();
     closeEmoji();
@@ -1004,6 +1007,79 @@ async function saveRetention(value) {
     }
     loadSettings();
 }
+
+
+// ---------- owner: members and invites ----------
+
+const dateFmt = new Intl.DateTimeFormat("fa-IR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+function personRow(label, meta, buttons) {
+    const row = el("li", "person");
+    const text = el("div", "member-text");
+    text.append(el("span", "member-name", label));
+    if (meta) text.append(el("span", "member-meta", meta));
+    row.append(text, ...buttons);
+    return row;
+}
+
+function actionButton(label, onClick) {
+    const button = el("button", "text-btn", label);
+    button.type = "button";
+    button.addEventListener("click", onClick);
+    return button;
+}
+
+function renderPeople(data) {
+    $("people-count").textContent = `${nf.format(data.active)} از ${nf.format(data.capacity)} نفر فعال هستن.`;
+    $("people").replaceChildren(...data.members.map((m) => {
+        const meta = !m.is_active ? "غیرفعال" : m.is_staff ? "مدیر" : "";
+        const buttons = m.is_staff ? [] : [actionButton(
+            m.is_active ? "غیرفعال" : "فعال",
+            () => ownerAction({ action: m.is_active ? "deactivate" : "activate", id: m.id }),
+        )];
+        return personRow(m.username, meta, buttons);
+    }));
+    $("invites").replaceChildren(...data.invites.map((i) => personRow(
+        "کد دعوت باز",
+        `تا ${dateFmt.format(new Date(i.expires_at))}`,
+        [actionButton("لغو", () => ownerAction({ action: "revoke_invite", id: i.id }))],
+    )));
+}
+
+async function ownerAction(body) {
+    try {
+        const data = await api(URLS.owner, { method: "POST", body });
+        renderPeople(data);
+        return data;
+    } catch (error) {
+        toast(error.message, "error");
+        return null;
+    }
+}
+
+async function loadPeople() {
+    try {
+        renderPeople(await api(URLS.owner));
+    } catch { /* not critical */ }
+}
+
+$("people-details").addEventListener("toggle", (event) => { if (event.target.open) loadPeople(); });
+
+$("invite-make").addEventListener("click", async () => {
+    const data = await ownerAction({ action: "invite", hours: 48 });
+    if (!data) return;
+    $("invite-code").textContent = data.code;
+    $("invite-fresh").hidden = false;
+});
+
+$("invite-copy").addEventListener("click", async () => {
+    try {
+        await navigator.clipboard.writeText($("invite-code").textContent);
+        toast("کد کپی شد.", "ok");
+    } catch {
+        toast("کپی نشد؛ کد رو دستی انتخاب کن.", "error");
+    }
+});
 
 $("key-password").addEventListener("input", (event) => {
     const length = event.target.value.length;
