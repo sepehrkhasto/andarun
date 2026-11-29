@@ -121,40 +121,102 @@ export function unpad(padded) {
 
 // "u" is a random id inside the encrypted body. The server cannot see it,
 // so if it replays an old message under a new id, the browser notices.
-// `reply` is optional: { u, n, x } = id, sender and a short excerpt of the
-// message being answered. It travels inside the encrypted body, so the
-// server cannot tell which message a reply belongs to.
+//
+// Everything that happens in a room is one of these bodies, so the server
+// cannot tell a message from a reaction, an edit or a vote:
+//   {t, u, r?, m?}          a text message (r = reply {u,n,x}, m = mentioned names)
+//   {k:"q", u, q, o:[...]}  a poll (question and options)
+//   {k:"e", u, x, t, m?}    edit of message x
+//   {k:"d", u, x}           delete of message x (the server also erases the row)
+//   {k:"r", u, x, e, on}    reaction e on message x, on or off
+//   {k:"p", u, x, on}       pin or unpin message x
+//   {k:"v", u, x, i}        vote for option i of poll x
+// "x" is the "u" of the message it is about. Who may do what is decided by
+// the browsers from the sender name the server attaches, which GCM covers.
 export function newUid() {
     return toB64(randomBytes(12));
 }
 
-// `uid` can be made up front, so the page can show the message at once and
-// recognise it again when the server hands it back.
-export function encryptMessage(key, keyId, sender, text, reply = null, uid = newUid()) {
-    const payload = { t: text, u: uid };
-    if (reply) payload.r = { u: reply.u, n: reply.n, x: reply.x };
+export function encryptPayload(key, keyId, sender, payload) {
     const body = encoder.encode(JSON.stringify(payload));
     return seal(key, pad(body), aad("msg", String(keyId), sender));
 }
 
+// `uid` can be made up front, so the page can show the message at once and
+// recognise it again when the server hands it back.
+export function encryptMessage(key, keyId, sender, text, reply = null, uid = newUid(), mentions = []) {
+    return encryptPayload(key, keyId, sender, textPayload(text, reply, uid, mentions));
+}
+
+export function textPayload(text, reply, uid, mentions = []) {
+    const payload = { t: text, u: uid };
+    if (reply) payload.r = { u: reply.u, n: reply.n, x: reply.x };
+    if (mentions.length) payload.m = mentions;
+    return payload;
+}
+
+const str = (value, max) => typeof value === "string" && value.length <= max;
+
+function cleanMentions(list) {
+    if (!Array.isArray(list)) return [];
+    return list.filter((name) => str(name, 20)).slice(0, 12);
+}
+
+// Opens one message and says what it is. Anything that does not fit the
+// shapes above is refused, so a bad body can only ever show up as "broken".
 export async function decryptMessage(key, keyId, message) {
     const padded = await open(
         key, message.iv, message.ciphertext, aad("msg", String(keyId), message.sender),
     );
     const data = JSON.parse(decoder.decode(unpad(padded)));
-    if (typeof data.t !== "string" || typeof data.u !== "string") throw new Error("bad message");
-    let reply = null;
-    if (data.r && typeof data.r === "object"
-        && typeof data.r.u === "string" && typeof data.r.n === "string" && typeof data.r.x === "string") {
-        reply = { u: data.r.u, n: data.r.n.slice(0, 40), x: data.r.x.slice(0, 200) };
+    if (!data || typeof data !== "object" || !str(data.u, 40)) throw new Error("bad message");
+
+    switch (data.k) {
+        case undefined: {
+            if (typeof data.t !== "string") throw new Error("bad message");
+            let reply = null;
+            if (data.r && typeof data.r === "object"
+                && typeof data.r.u === "string" && typeof data.r.n === "string" && typeof data.r.x === "string") {
+                reply = { u: data.r.u, n: data.r.n.slice(0, 40), x: data.r.x.slice(0, 200) };
+            }
+            return { kind: "text", uid: data.u, text: data.t, reply, mentions: cleanMentions(data.m) };
+        }
+        case "q":
+            if (!str(data.q, 200) || !Array.isArray(data.o) || data.o.length < 2 || data.o.length > 6
+                || !data.o.every((o) => typeof o === "string" && o.length >= 1 && o.length <= 100)) throw new Error("bad poll");
+            return { kind: "poll", uid: data.u, question: data.q, options: data.o };
+        case "e":
+            if (!str(data.x, 40) || typeof data.t !== "string") throw new Error("bad edit");
+            return { kind: "edit", uid: data.u, target: data.x, text: data.t, mentions: cleanMentions(data.m) };
+        case "d":
+            if (!str(data.x, 40)) throw new Error("bad delete");
+            return { kind: "delete", uid: data.u, target: data.x };
+        case "r":
+            if (!str(data.x, 40) || !str(data.e, 16) || !data.e || typeof data.on !== "boolean") throw new Error("bad reaction");
+            return { kind: "react", uid: data.u, target: data.x, emoji: data.e, on: data.on };
+        case "p":
+            if (!str(data.x, 40) || typeof data.on !== "boolean") throw new Error("bad pin");
+            return { kind: "pin", uid: data.u, target: data.x, on: data.on };
+        case "v":
+            if (!str(data.x, 40) || !Number.isInteger(data.i) || data.i < 0 || data.i > 5) throw new Error("bad vote");
+            return { kind: "vote", uid: data.u, target: data.x, index: data.i };
+        default:
+            throw new Error("unknown kind");
     }
-    return { text: data.t, uid: data.u, reply };
 }
 
-// Bytes a text takes after padding, so the page can warn before sending.
-export function paddedSize(text, reply = null) {
-    const payload = { t: text, u: "x".repeat(16) };
-    if (reply) payload.r = { u: reply.u, n: reply.n, x: reply.x };
-    const body = encoder.encode(JSON.stringify(payload));
+// Bytes a payload takes after padding, so the page can warn before sending.
+export function paddedSize(payload) {
+    const body = encoder.encode(JSON.stringify({ ...payload, u: "x".repeat(16) }));
     return Math.ceil((body.length + 4) / PAD_BLOCK) * PAD_BLOCK;
+}
+
+// The room photo: raw bytes under the room key. Its length shows roughly how
+// detailed the picture is, which is all the server learns.
+export function encryptBlob(key, keyId, kind, bytes) {
+    return seal(key, bytes, aad(kind, String(keyId)));
+}
+
+export function decryptBlob(key, keyId, kind, ivB64, ciphertextB64) {
+    return open(key, ivB64, ciphertextB64, aad(kind, String(keyId)));
 }

@@ -10,7 +10,19 @@
 - Hardening: CSP with Trusted Types, rate limits, security headers, security log, `check --deploy` clean
 - Tests: Django test suite plus browser tests of the full flow
 
+## Done (v2)
+
+- Several rooms with a chat list; each room has its own password, members and retention
+- Reactions, replies, edit, delete, pin, polls, mentions, search
+- Profile colour, encrypted room photo, room rename
+- PWA (manifest, service worker for static files only) and in-app notifications
+- Owner tools in the app and manual JSON backup / restore
+- Admin panel in the app's look
+
 ## Next ideas
+
+- Direct chats between two members (the room model already allows it)
+- Real push notifications (needs a push service, so the server would learn when messages arrive)
 
 - Separate client (a page each member keeps on their own device) so the server can no longer change the encryption code: the only way to protect against a hacked server
 - Per-member signing keys, so even members cannot pretend to be each other

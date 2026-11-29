@@ -1,0 +1,254 @@
+/* Django admin in the same look as the app: firuzeh, Vazirmatn, soft cards.
+   Only Django's own CSS variables and a few rules are overridden. */
+
+@font-face {
+    font-family: "Vazirmatn";
+    src: url("../fonts/Vazirmatn-Variable.woff2") format("woff2");
+    font-weight: 100 900;
+    font-display: swap;
+}
+
+:root,
+html[data-theme="light"] {
+    --primary: #0a6e7d;
+    --secondary: #0a5e6c;
+    --accent: #0a6e7d;
+    --primary-fg: #ffffff;
+
+    --body-fg: #0e1a21;
+    --body-bg: #e9edf0;
+    --body-quiet-color: #52646f;
+    --body-loud-color: #0e1a21;
+
+    --header-color: #f4fcfd;
+    --header-branding-color: #ffffff;
+    --header-bg: #0a5e6c;
+    --header-link-color: #f4fcfd;
+
+    --breadcrumbs-fg: #d4ecf0;
+    --breadcrumbs-link-fg: #ffffff;
+    --breadcrumbs-bg: #0a6e7d;
+
+    --link-fg: #0a6e7d;
+    --link-hover-color: #064651;
+    --link-selected-fg: #064651;
+
+    --hairline-color: #d9e0e5;
+    --border-color: #d9e0e5;
+    --darkest-bg: #0e1a21;
+    --darker-bg: #f4f6f8;
+
+    --button-fg: #ffffff;
+    --button-bg: #0a6e7d;
+    --button-hover-bg: #0a5e6c;
+    --default-button-bg: #0a5e6c;
+    --default-button-hover-bg: #064651;
+    --close-button-bg: #6b7c87;
+    --close-button-hover-bg: #52646f;
+    --delete-button-bg: #b3382c;
+    --delete-button-hover-bg: #8f2a20;
+
+    --object-tools-fg: #ffffff;
+    --object-tools-bg: #0a6e7d;
+    --object-tools-hover-bg: #0a5e6c;
+
+    --selected-bg: #d4ecf0;
+    --selected-row: #eaf6f8;
+    --message-success-bg: #d9f1e3;
+    --message-warning-bg: #fdf0cf;
+    --message-error-bg: #fbdcd8;
+    --error-fg: #b3382c;
+
+    --font-family-primary: "Vazirmatn", system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
+    --font-family-monospace: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --primary: #1a8a9c;
+        --secondary: #0f6a78;
+        --accent: #3fb4c6;
+        --primary-fg: #ffffff;
+
+        --body-fg: #e4edf1;
+        --body-bg: #0e1a21;
+        --body-quiet-color: #9db0ba;
+        --body-loud-color: #ffffff;
+
+        --header-color: #e4edf1;
+        --header-branding-color: #ffffff;
+        --header-bg: #0b3f48;
+        --header-link-color: #e4edf1;
+
+        --breadcrumbs-fg: #bfe3ea;
+        --breadcrumbs-link-fg: #ffffff;
+        --breadcrumbs-bg: #0f4e5a;
+
+        --link-fg: #5cc6d6;
+        --link-hover-color: #9fe0ea;
+        --link-selected-fg: #9fe0ea;
+
+        --hairline-color: #26373f;
+        --border-color: #26373f;
+        --darkest-bg: #000000;
+        --darker-bg: #14232b;
+
+        --button-bg: #1a8a9c;
+        --button-hover-bg: #0f6a78;
+        --default-button-bg: #0f6a78;
+        --default-button-hover-bg: #0b5561;
+        --object-tools-bg: #1a8a9c;
+        --object-tools-hover-bg: #0f6a78;
+
+        --selected-bg: #123843;
+        --selected-row: #112b33;
+        --message-success-bg: #12382a;
+        --message-warning-bg: #3d3212;
+        --message-error-bg: #451a16;
+        --error-fg: #ff8a7d;
+    }
+}
+
+html, body { font-family: var(--font-family-primary); }
+body { font-size: 0.9375rem; line-height: 1.7; }
+
+/* header */
+#header {
+    padding: 14px 24px;
+    box-shadow: 0 2px 14px rgba(6, 70, 81, 0.25);
+}
+#site-name { font-size: 1.25rem; font-weight: 800; letter-spacing: 0; }
+#branding h1 a:link, #branding h1 a:visited, #site-name a { color: #fff; }
+#site-name a span {
+    margin-inline-start: 8px;
+    padding: 2px 10px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.16);
+    font-size: 0.75rem;
+    font-weight: 600;
+    vertical-align: middle;
+}
+#user-tools { font-size: 0.8125rem; }
+#user-tools a { border-bottom: 0; opacity: 0.9; }
+#user-tools a:hover { opacity: 1; text-decoration: underline; }
+
+div.breadcrumbs { padding: 10px 24px; font-size: 0.8125rem; }
+
+/* content area and cards */
+#content { padding: 24px; }
+#content-main { max-width: 1100px; }
+.module {
+    background: var(--body-bg);
+    border: 1px solid var(--hairline-color);
+    border-radius: 14px;
+    overflow: hidden;
+    margin-bottom: 22px;
+    box-shadow: 0 1px 2px rgba(14, 26, 33, 0.05);
+}
+.module h2, .module caption, .inline-group h2 {
+    background: var(--primary);
+    color: var(--primary-fg);
+    font-weight: 700;
+    font-size: 0.9375rem;
+    padding: 10px 16px;
+    text-align: start;
+}
+.module h2 a, .module caption a { color: inherit; }
+#content-related .module { background: var(--darker-bg); }
+.dashboard #content { width: auto; }
+
+table { border-collapse: separate; border-spacing: 0; }
+td, th { padding: 10px 14px; border-bottom: 1px solid var(--hairline-color); }
+thead th { background: var(--darker-bg); font-weight: 700; font-size: 0.8125rem; color: var(--body-quiet-color); }
+tbody tr:hover td, tbody tr:hover th { background: var(--selected-row); }
+tr.selected td, tr.selected th { background: var(--selected-bg); }
+.module table { width: 100%; }
+
+/* buttons and links */
+.button, input[type=submit], input[type=button], .submit-row input, a.button {
+    border-radius: 10px;
+    padding: 9px 18px;
+    font-family: inherit;
+    font-weight: 600;
+    font-size: 0.875rem;
+    transition: background-color 0.15s ease, transform 0.1s ease;
+}
+.button:active, input[type=submit]:active, input[type=button]:active { transform: scale(0.97); }
+.object-tools a:link, .object-tools a:visited {
+    border-radius: 999px;
+    padding: 6px 16px;
+    font-weight: 600;
+    font-size: 0.8125rem;
+}
+.submit-row { border-radius: 14px; border: 1px solid var(--hairline-color); background: var(--darker-bg); padding: 14px 16px; }
+.submit-row a.deletelink { border-radius: 10px; padding: 9px 18px; font-family: inherit; }
+
+/* forms */
+input[type=text], input[type=password], input[type=email], input[type=number],
+input[type=url], input[type=search], input[type=date], input[type=time],
+textarea, select, .vTextField {
+    font-family: inherit;
+    font-size: 0.9375rem;
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    padding: 8px 12px;
+    background: var(--body-bg);
+    color: var(--body-fg);
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+input:focus, textarea:focus, select:focus {
+    outline: none;
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px rgba(10, 110, 125, 0.22);
+}
+fieldset.module { background: var(--body-bg); }
+.form-row { padding: 14px 16px; }
+label { font-weight: 600; }
+.help, p.help, form p.help, div.help, form div.help, div.help li { color: var(--body-quiet-color); font-size: 0.8125rem; }
+.errornote, ul.errorlist { border-radius: 10px; }
+.errornote { padding: 12px 16px; }
+
+/* messages */
+ul.messagelist li { border-radius: 10px; margin: 0 0 8px; padding: 12px 16px 12px 40px; }
+
+/* filter sidebar, search, pagination */
+#changelist-filter {
+    border: 1px solid var(--hairline-color);
+    border-radius: 14px;
+    background: var(--darker-bg);
+    overflow: hidden;
+}
+#changelist-filter h2 { font-size: 0.8125rem; padding: 10px 16px; }
+#changelist-filter li.selected a { color: var(--primary); font-weight: 700; }
+#changelist #toolbar { border-radius: 12px; border: 1px solid var(--hairline-color); padding: 10px 14px; background: var(--darker-bg); }
+.paginator { padding: 12px 4px; font-size: 0.875rem; }
+.paginator a:link, .paginator a:visited { border-radius: 8px; background: var(--primary); }
+
+/* two-column member picker on the room form */
+.selector { gap: 8px; }
+.selector .selector-available, .selector .selector-chosen { border-radius: 12px; overflow: hidden; }
+.selector select { border-radius: 0; }
+
+/* login page */
+body.login { background: linear-gradient(160deg, #0a5e6c, #0a6e7d 55%, #0e1a21); }
+.login #header { justify-content: center; padding: 22px 24px; }
+.login #site-name { font-size: 1.75rem; }
+.login #container {
+    border: 0;
+    border-radius: 20px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+    overflow: hidden;
+    background: var(--body-bg);
+}
+.login #content { padding: 28px 28px 24px; }
+.login .form-row { padding: 8px 0; }
+.login .form-row label { display: block; margin-bottom: 6px; }
+.login .form-row input { width: 100%; box-sizing: border-box; }
+.login .submit-row { border: 0; background: transparent; padding: 14px 0 0; }
+.login .submit-row input { width: 100%; padding: 12px; font-size: 0.9375rem; }
+
+@media (max-width: 767px) {
+    #header { padding: 12px 16px; }
+    #content { padding: 14px; }
+    div.breadcrumbs { padding: 8px 14px; }
+}

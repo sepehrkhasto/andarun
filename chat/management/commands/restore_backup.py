@@ -5,7 +5,7 @@ from django.db import transaction
 from django.utils.dateparse import parse_datetime
 
 from accounts.models import Invite, User
-from chat.models import Message, RoomKey, RoomSettings, invalidate_room_state
+from chat.models import Message, Room, RoomKey, invalidate_room_state
 from chat.owner import BACKUP_FORMAT, BACKUP_VERSION
 
 
@@ -32,20 +32,20 @@ class Command(BaseCommand):
         with transaction.atomic():
             Message.objects.all().delete()
             RoomKey.objects.all().delete()
+            Room.objects.all().delete()
             Invite.objects.all().delete()
             User.objects.all().delete()
 
             users = {}
             for row in data["users"]:
-                users[row["username"]] = User.objects.create(
+                user = User.objects.create(
                     username=row["username"], password=row["password"],
                     is_staff=row["is_staff"], is_superuser=row["is_superuser"],
-                    is_active=row["is_active"], date_joined=parse_datetime(row["date_joined"]),
+                    is_active=row["is_active"], color=row.get("color", ""),
                 )
-            # date_joined has auto_now_add, so set it again after creation
-            for row in data["users"]:
-                User.objects.filter(pk=users[row["username"]].pk).update(
-                    date_joined=parse_datetime(row["date_joined"]))
+                # date_joined has auto_now_add, so set it after creation
+                User.objects.filter(pk=user.pk).update(date_joined=parse_datetime(row["date_joined"]))
+                users[row["username"]] = user
 
             for row in data["invites"]:
                 invite = Invite.objects.create(
@@ -55,23 +55,28 @@ class Command(BaseCommand):
                 )
                 Invite.objects.filter(pk=invite.pk).update(created_at=parse_datetime(row["created_at"]))
 
-            key = data["room_key"]
-            if key:
-                made = RoomKey.objects.create(
-                    salt=key["salt"], iterations=key["iterations"],
-                    check_iv=key["check_iv"], check_ciphertext=key["check_ciphertext"])
-                RoomKey.objects.filter(pk=made.pk).update(created_at=parse_datetime(key["created_at"]))
-
-            room = RoomSettings.load()
-            room.retention_days = data["settings"]["retention_days"]
-            room.save()
+            rooms = []
+            for row in data["rooms"]:
+                room = Room.objects.create(
+                    name=row["name"], auto_join=row["auto_join"], retention_days=row["retention_days"],
+                    photo_iv=row["photo_iv"], photo_ciphertext=row["photo_ciphertext"],
+                )
+                Room.objects.filter(pk=room.pk).update(created_at=parse_datetime(row["created_at"]))
+                room.members.set([users[name] for name in row["members"]])
+                key = row["key"]
+                if key:
+                    made = RoomKey.objects.create(
+                        room=room, salt=key["salt"], iterations=key["iterations"],
+                        check_iv=key["check_iv"], check_ciphertext=key["check_ciphertext"])
+                    RoomKey.objects.filter(pk=made.pk).update(created_at=parse_datetime(key["created_at"]))
+                rooms.append(room)
 
             for row in data["messages"]:
                 made = Message.objects.create(
-                    id=row["id"], sender=users[row["sender"]],
+                    id=row["id"], room=rooms[row["room"]], sender=users[row["sender"]],
                     iv=row["iv"], ciphertext=row["ciphertext"])
                 Message.objects.filter(pk=made.pk).update(created_at=parse_datetime(row["created_at"]))
 
         invalidate_room_state()
         self.stdout.write(self.style.SUCCESS(
-            f"restored {len(data['users'])} users and {len(data['messages'])} messages"))
+            f"restored {len(data['users'])} users, {len(data['rooms'])} rooms and {len(data['messages'])} messages"))

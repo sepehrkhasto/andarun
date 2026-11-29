@@ -8,7 +8,13 @@
     <meta name="color-scheme" content="light dark">
     <title>{% block title %}اندرون{% endblock %}</title>
     <meta name="robots" content="noindex, nofollow">
-    <link rel="icon" href="data:,">
+    <link rel="icon" type="image/png" sizes="32x32" href="{% static 'icons/favicon-32.png' %}">
+    <link rel="apple-touch-icon" href="{% static 'icons/apple-touch-icon.png' %}">
+    <link rel="manifest" href="{% url 'chat:manifest' %}">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="اندرون">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <link rel="preload" href="{% static 'fonts/Vazirmatn-Variable.woff2' %}" as="font" type="font/woff2" crossorigin>
     <script src="{% static 'js/theme.js' %}"></script>
     <link rel="stylesheet" href="{% static 'css/style.css' %}">

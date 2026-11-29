@@ -56,25 +56,32 @@ class UserManager(BaseUserManager):
 
 
 class User(AbstractBaseUser,PermissionsMixin):
-    username = models.CharField(max_length=20, unique=True, validators=[validate_username_chars ])
-    is_staff = models.BooleanField(default=False)
-    is_active = models.BooleanField(default=True)
-    date_joined = models.DateTimeField(auto_now_add=True)
+    username = models.CharField("نام کاربری", max_length=20, unique=True, validators=[validate_username_chars ])
+    is_staff = models.BooleanField("مدیر", default=False)
+    is_active = models.BooleanField("فعال", default=True)
+    date_joined = models.DateTimeField("تاریخ عضویت", auto_now_add=True)
+    # the colour of this person's avatar and name, "#rrggbb" or empty (cosmetic, not secret)
+    color = models.CharField("رنگ", max_length=7, blank=True, default="")
 
     USERNAME_FIELD = "username"
     REQUIRED_FIELDS=[]
 
     objects = UserManager()
 
+    class Meta:
+        verbose_name = "کاربر"
+        verbose_name_plural = "کاربران"
+
 
 class Invite(models.Model):
     # only the SHA-256 of the code is kept; the code itself is shown once
-    code_hash = models.CharField(max_length=64, unique=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-    expires_at = models.DateTimeField()
-    used_at = models.DateTimeField(null=True, blank=True)
+    code_hash = models.CharField("هش کد", max_length=64, unique=True)
+    created_at = models.DateTimeField("ساخته‌شده در", auto_now_add=True)
+    expires_at = models.DateTimeField("انقضا")
+    used_at = models.DateTimeField("استفاده‌شده در", null=True, blank=True)
     used_by = models.OneToOneField(
         User,
+        verbose_name="استفاده‌کننده",
         null=True,
         blank=True,
         on_delete=models.SET_NULL,
@@ -83,6 +90,8 @@ class Invite(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+        verbose_name = "دعوت‌نامه"
+        verbose_name_plural = "دعوت‌نامه‌ها"
 
     def __str__(self):
         return f"Invite #{self.pk} ({self.status})"

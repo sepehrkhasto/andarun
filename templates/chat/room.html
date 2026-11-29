@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load static %}
 
-{% block title %}چت‌روم | اندرون{% endblock %}
+{% block title %}اندرون{% endblock %}
 {% block body_class %}app-page{% endblock %}
 
 {% block head %}
@@ -13,30 +13,67 @@
 {% block shell %}
 <div id="app"
      data-username="{{ user.username }}"
+     data-color="{{ user.color }}"
      data-staff="{{ user.is_staff|yesno:'1,0' }}"
-     data-key-url="{% url 'chat:api_room_key' %}"
-     data-messages-url="{% url 'chat:api_messages' %}"
-     data-settings-url="{% url 'chat:api_settings' %}"
+     data-rooms-url="{% url 'chat:api_rooms' %}"
+     data-me-url="{% url 'chat:api_me' %}"
      data-owner-url="{% url 'chat:api_owner' %}"
      data-logout-url="{% url 'accounts:logout' %}"
-     data-password-url="{% url 'accounts:password_change' %}">
+     data-icon-url="{% static 'icons/icon-192.png' %}">
 
     <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
 
-    <!-- gate: shown before the room opens -->
-    <div id="gate" class="gate">
+    <!-- loading: before the first answer from the server -->
+    <div id="boot" class="gate">
+        <main class="gate-body">
+            <div class="gate-card">
+                <div class="gate-loading" role="status">
+                    <div class="shapes" aria-hidden="true">
+                        <div class="shape-loader"><svg viewBox="0 0 80 80"><circle r="32" cy="40" cx="40"/></svg></div>
+                        <div class="shape-loader triangle"><svg viewBox="0 0 86 80"><polygon points="43 8 79 72 7 72"/></svg></div>
+                        <div class="shape-loader"><svg viewBox="0 0 80 80"><rect height="64" width="64" y="8" x="8"/></svg></div>
+                    </div>
+                    <p id="boot-text">در حال اتصال…</p>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- the chat list -->
+    <div id="home" class="gate" hidden>
         <header class="topbar">
             <span class="brand"><svg class="icon"><use href="#i-mark"/></svg>اندرون</span>
             <nav>
                 <button type="button" class="icon-btn" data-theme-toggle aria-label="تغییر تم" data-tip="تغییر تم">
                     <svg class="icon when-dark"><use href="#i-sun"/></svg><svg class="icon when-light"><use href="#i-moon"/></svg>
                 </button>
+                <button id="open-settings-home" type="button" class="icon-btn" aria-label="تنظیمات" data-tip="تنظیمات" aria-haspopup="dialog" aria-controls="user-sheet"><svg class="icon"><use href="#i-settings"/></svg></button>
                 <form method="post" action="{% url 'accounts:logout' %}">{% csrf_token %}<button type="submit" class="btn quiet sm">خروج</button></form>
             </nav>
         </header>
         <main id="main" class="gate-body">
+            <div class="home-card">
+                <h1 class="home-title">گفتگوها</h1>
+                <ul id="room-list" class="room-list" aria-live="polite"></ul>
+                <p id="home-empty" class="help" hidden>هنوز عضو هیچ چت‌رومی نیستی. از مدیر گروه بخواه اضافه‌ت کنه.</p>
+                <div id="home-tools" class="home-tools"></div>
+            </div>
+        </main>
+    </div>
+
+    <!-- gate: shown before a room opens -->
+    <div id="gate" class="gate" hidden>
+        <header class="topbar">
+            <button id="gate-back" type="button" class="btn quiet sm"><svg class="icon sm"><use href="#i-arrow-right"/></svg>گفتگوها</button>
+            <nav>
+                <button type="button" class="icon-btn" data-theme-toggle aria-label="تغییر تم" data-tip="تغییر تم">
+                    <svg class="icon when-dark"><use href="#i-sun"/></svg><svg class="icon when-light"><use href="#i-moon"/></svg>
+                </button>
+            </nav>
+        </header>
+        <main class="gate-body">
             <div class="gate-card">
-                <div id="gate-loading" class="gate-loading" role="status">
+                <div id="gate-loading" class="gate-loading" role="status" hidden>
                     <div class="shapes" aria-hidden="true">
                         <div class="shape-loader"><svg viewBox="0 0 80 80"><circle r="32" cy="40" cx="40"/></svg></div>
                         <div class="shape-loader triangle"><svg viewBox="0 0 86 80"><polygon points="43 8 79 72 7 72"/></svg></div>
@@ -48,7 +85,7 @@
                 <section id="setup" hidden>
                     <div class="auth-head">
                         <div class="mark"><svg class="icon"><use href="#i-key-round"/></svg></div>
-                        <h1>ساخت چت‌روم</h1>
+                        <h1>ساخت رمز <span class="gate-room"></span></h1>
                         <p>رمز چت‌روم رو بساز و <strong>حضوری</strong> به دوستات بده، نه تو پیام‌رسان دیگه‌ای.</p>
                     </div>
                 </section>
@@ -57,14 +94,14 @@
                     <div class="auth-head">
                         <div class="mark"><svg class="icon"><use href="#i-clock"/></svg></div>
                         <h1>چت‌روم هنوز آماده نیست</h1>
-                        <p>مدیر گروه هنوز رمز چت‌روم رو تعیین نکرده.</p>
+                        <p>مدیر گروه هنوز رمز این چت‌روم رو تعیین نکرده.</p>
                     </div>
                 </section>
 
                 <form id="unlock" hidden autocomplete="off">
                     <div class="auth-head">
                         <div class="mark"><svg class="icon"><use href="#i-lock"/></svg></div>
-                        <h1>باز کردن چت‌روم</h1>
+                        <h1>باز کردن <span class="gate-room"></span></h1>
                         <p>پیام‌ها فقط توی مرورگر تو باز می‌شن؛ سرور فقط متن رمزشده رو می‌بینه.</p>
                     </div>
                     <div class="field">
@@ -92,7 +129,7 @@
                         <input id="key-password2" class="input" type="password" required minlength="6" dir="ltr" autocomplete="off">
                     </div>
                     <button id="key-generate" type="button" class="btn quiet">ساخت رمز تصادفی</button>
-                    <label class="check"><input type="checkbox" required><span>می‌دونم همه‌ی پیام‌های فعلی پاک می‌شن.</span></label>
+                    <label class="check"><input type="checkbox" required><span>می‌دونم همه‌ی پیام‌های فعلی این چت‌روم پاک می‌شن.</span></label>
                     <p class="help mt-2">این رمز رو با رمز حسابت یکی نکن: رمز حساب به سرور فرستاده می‌شه.</p>
                     <button type="submit" class="btn"><span class="btn-label">ثبت رمز</span><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span></button>
                 </form>
@@ -116,24 +153,209 @@
             </div>
             <div class="rail-scroll">
                 <section class="rail-section">
-                    <div class="room-card">
-                        <div class="row">
-                            <span class="room-mark"><svg class="icon"><use href="#i-mark"/></svg></span>
-                            <div><strong>چت‌روم اندرون</strong><span id="retention-text" class="help"></span></div>
-                        </div>
-                        <p class="secure-line"><svg class="icon sm"><use href="#i-shield-check"/></svg>رمزنگاری سرتاسری: کلید فقط توی مرورگر شماست و سرور فقط متن رمزشده می‌بینه.</p>
-                    </div>
+                    <button id="open-group" type="button" class="room-card room-link" aria-haspopup="dialog" aria-controls="group-sheet">
+                        <span id="rail-mark" class="room-mark"><svg class="icon"><use href="#i-mark"/></svg></span>
+                        <span class="room-link-text"><strong id="rail-room-name"></strong><span class="help">اعضا و تنظیمات گروه</span></span>
+                        <svg class="icon sm chev"><use href="#i-chevron-left"/></svg>
+                    </button>
                 </section>
 
                 <section class="rail-section">
-                    <h2 class="rail-title"><span>فرستنده‌ها</span><span id="members-count"></span></h2>
+                    <h2 class="rail-title"><span>اعضا</span><span id="members-count"></span></h2>
                     <ul id="members" class="members" aria-live="polite"></ul>
-                    <p class="help mt-2">فقط کسایی که توی پیام‌های دیده‌شده پیام دادن. سرور وضعیت آنلاین یا «دیده‌شد» نگه نمی‌داره، تا ردپایی از رفت‌وآمد شما نمونه.</p>
+                    <p class="help mt-2">سرور وضعیت آنلاین یا «دیده‌شد» نگه نمی‌داره، تا ردپایی از رفت‌وآمد شما نمونه.</p>
+                </section>
+
+
+            </div>
+            <div class="rail-foot">
+                <button id="open-settings" type="button" class="me-btn" aria-haspopup="dialog" aria-controls="user-sheet">
+                    <span id="me-avatar" class="avatar"></span>
+                    <span class="me"><strong id="me-name"></strong><span class="help">تنظیمات</span></span>
+                </button>
+                <button id="lock-button" type="button" class="icon-btn" aria-label="قفل کردن همه‌ی چت‌روم‌ها" data-tip="قفل کن"><svg class="icon"><use href="#i-lock"/></svg></button>
+                <form method="post" action="{% url 'accounts:logout' %}">{% csrf_token %}<button type="submit" class="exit-btn" aria-label="خروج"><span class="exit-ico"><svg class="icon flip"><use href="#i-log-out"/></svg></span><span class="exit-label">خروج</span></button></form>
+            </div>
+        </aside>
+        <div id="rail-scrim" class="rail-scrim"></div>
+
+        <div id="ctx" class="ctx" role="menu" aria-label="گزینه‌های پیام" hidden>
+            <button type="button" role="menuitem" data-act="react"><svg class="icon sm"><use href="#i-smile"/></svg>واکنش</button>
+            <button type="button" role="menuitem" data-act="reply"><svg class="icon sm"><use href="#i-reply"/></svg>پاسخ</button>
+            <button type="button" role="menuitem" data-act="copy"><svg class="icon sm"><use href="#i-copy"/></svg>کپی متن</button>
+            <button type="button" role="menuitem" data-act="pin"><svg class="icon sm"><use href="#i-pin"/></svg><span data-pin-label>پین کردن</span></button>
+            <button type="button" role="menuitem" data-act="edit"><svg class="icon sm"><use href="#i-pencil"/></svg>ویرایش</button>
+            <button type="button" role="menuitem" data-act="delete" class="danger"><svg class="icon sm"><use href="#i-trash"/></svg>حذف</button>
+        </div>
+        <div id="react-picker" class="react-picker" role="menu" aria-label="واکنش" hidden></div>
+
+        <main id="chat-main" class="chat">
+            <header class="chat-head">
+                <button id="rail-open" type="button" class="icon-btn menu-btn burger" aria-label="باز کردن منو" aria-controls="rail" aria-expanded="false"><span></span><span></span><span></span></button>
+                <button id="room-back" type="button" class="icon-btn" aria-label="بازگشت به گفتگوها" data-tip="گفتگوها"><svg class="icon"><use href="#i-arrow-right"/></svg></button>
+                <button id="head-info" type="button" class="head-info" aria-haspopup="dialog" aria-controls="group-sheet">
+                    <span id="head-mark" class="room-mark small"><svg class="icon"><use href="#i-mark"/></svg></span>
+                    <span class="chat-title"><strong id="head-name"></strong><span id="chat-sub">رمزنگاری سرتاسری</span></span>
+                </button>
+                <span id="conn" class="conn" hidden><svg class="icon"><use href="#i-wifi-off"/></svg>قطع</span>
+                <button id="search-toggle" type="button" class="icon-btn" aria-label="جستجو" data-tip="جستجو" aria-expanded="false"><svg class="icon"><use href="#i-search"/></svg></button>
+                <button id="lock-button-2" type="button" class="icon-btn" aria-label="قفل کردن همه‌ی چت‌روم‌ها" data-tip="قفل کن"><svg class="icon"><use href="#i-lock"/></svg></button>
+            </header>
+
+            <div id="pin-bar" class="pin-bar" hidden>
+                <svg class="icon sm"><use href="#i-pin"/></svg>
+                <button id="pin-jump" type="button" class="pin-text"><b id="pin-name"></b><span id="pin-text"></span></button>
+                <span id="pin-count" class="pin-count"></span>
+            </div>
+
+            <div id="search-panel" class="search-panel" hidden>
+                <div class="search-row">
+                    <svg class="icon sm"><use href="#i-search"/></svg>
+                    <input id="search-input" class="input" type="search" placeholder="جستجو توی پیام‌های بارگذاری‌شده…" aria-label="جستجو" autocomplete="off" dir="auto">
+                    <button id="search-close" type="button" class="icon-btn small" aria-label="بستن جستجو"><svg class="icon sm"><use href="#i-x"/></svg></button>
+                </div>
+                <ul id="search-results" class="search-results"></ul>
+                <div class="search-foot">
+                    <span id="search-info" class="help"></span>
+                    <button id="search-all" type="button" class="text-btn">بارگذاری پیام‌های قدیمی‌تر</button>
+                </div>
+            </div>
+
+            <div class="thread">
+                <ol id="messages" class="messages" aria-label="پیام‌ها" tabindex="0"></ol>
+                <button id="jump" type="button" class="jump" hidden aria-label="رفتن به آخرین پیام">
+                    <svg class="icon"><use href="#i-chevron-down"/></svg><span id="jump-count" class="count" hidden></span>
+                </button>
+            </div>
+
+            <div class="composer">
+                <div id="emoji-panel" class="emoji-panel" hidden><div id="emoji-grid" class="emoji-grid"></div></div>
+                <ul id="mention-list" class="mention-list" role="listbox" aria-label="منشن" hidden></ul>
+                <div id="reply-bar" class="reply-bar" hidden>
+                    <svg class="icon sm"><use href="#i-reply"/></svg>
+                    <div><b id="reply-name"></b><span id="reply-text"></span></div>
+                    <button id="reply-cancel" type="button" class="icon-btn small" aria-label="لغو پاسخ"><svg class="icon sm"><use href="#i-x"/></svg></button>
+                </div>
+                <div id="edit-bar" class="reply-bar edit" hidden>
+                    <svg class="icon sm"><use href="#i-pencil"/></svg>
+                    <div><b>ویرایش پیام</b><span id="edit-text"></span></div>
+                    <button id="edit-cancel" type="button" class="icon-btn small" aria-label="لغو ویرایش"><svg class="icon sm"><use href="#i-x"/></svg></button>
+                </div>
+                <form id="compose" class="compose" autocomplete="off">
+                    <div class="compose-field">
+                        <button id="emoji-toggle" type="button" class="icon-btn" aria-label="ایموجی" data-tip="ایموجی" aria-expanded="false"><svg class="icon"><use href="#i-smile"/></svg></button>
+                        <button id="poll-open" type="button" class="icon-btn" aria-label="نظرسنجی" data-tip="نظرسنجی"><svg class="icon"><use href="#i-chart"/></svg></button>
+                        <textarea id="compose-text" rows="1" placeholder="پیام…  (با @ منشن کن)" aria-label="پیام" dir="auto" enterkeyhint="send"></textarea>
+                    </div>
+                    <button id="compose-send" type="submit" class="send" aria-label="ارسال" disabled><span class="plane"><svg class="icon"><use href="#i-send"/></svg></span></button>
+                </form>
+                <p id="compose-hint" class="compose-hint" role="alert"></p>
+                <p class="kbd-hint">Enter ارسال · Shift+Enter خط جدید</p>
+            </div>
+        </main>
+
+        <dialog id="poll-dialog" class="modal" aria-labelledby="poll-title">
+            <form id="poll-form" class="modal-body" autocomplete="off">
+                <div class="modal-head"><h2 id="poll-title">نظرسنجی جدید</h2><button type="button" id="poll-cancel-x" class="icon-btn small" aria-label="بستن"><svg class="icon sm"><use href="#i-x"/></svg></button></div>
+                <div class="field">
+                    <label for="poll-question">سؤال</label>
+                    <input id="poll-question" class="input" maxlength="200" required dir="auto">
+                </div>
+                <div id="poll-options" class="poll-options"></div>
+                <button id="poll-add" type="button" class="btn quiet sm"><svg class="icon sm"><use href="#i-plus"/></svg>گزینه‌ی دیگه</button>
+                <div class="modal-actions">
+                    <button type="button" id="poll-cancel" class="btn quiet">انصراف</button>
+                    <button type="submit" class="btn">ارسال نظرسنجی</button>
+                </div>
+            </form>
+        </dialog>
+    </div>
+
+    <!-- settings of the signed-in person (opens from the list and from the room) -->
+    <div id="user-sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="user-sheet-title" hidden>
+        <div class="sheet-scrim" data-close-sheet></div>
+        <section class="sheet-panel">
+            <header class="sheet-head">
+                <button type="button" class="icon-btn" data-close-sheet aria-label="بستن"><svg class="icon"><use href="#i-x"/></svg></button>
+                <h2 id="user-sheet-title">تنظیمات</h2>
+            </header>
+            <div class="sheet-body">
+                <div class="sheet-hero">
+                    <span id="sheet-me-avatar" class="avatar big"></span>
+                    <strong id="sheet-me-name" class="hero-name"></strong>
+                </div>
+                <div class="room-card">
+                    <div class="field">
+                        <label for="color-hex">رنگ پروفایل (کد hex)</label>
+                        <div class="color-row">
+                            <input id="color-picker" type="color" class="color-picker" aria-label="انتخاب رنگ">
+                            <input id="color-hex" class="input" dir="ltr" maxlength="7" placeholder="#0a6e7d" spellcheck="false" autocomplete="off">
+                            <button id="color-save" type="button" class="btn quiet sm">ذخیره</button>
+                        </div>
+                    </div>
+                    <div class="field">
+                        <span class="label">اعلان و صدا</span>
+                        <button id="notify-toggle" type="button" class="btn quiet sm" aria-pressed="false"><svg class="icon sm"><use href="#i-bell"/></svg><span id="notify-label">روشن کردن اعلان</span></button>
+                        <p class="help">اعلان فقط وقتی کار می‌کنه که برنامه باز یا توی پس‌زمینه باشه، و فقط می‌گه «پیام جدید» (بدون متن و بدون اسم).</p>
+                    </div>
+                    <div id="install-box" class="field" hidden>
+                        <span class="label">نصب برنامه</span>
+                        <button id="install-btn" type="button" class="btn quiet sm" hidden><svg class="icon sm"><use href="#i-download"/></svg>نصب روی این دستگاه</button>
+                        <p id="install-ios" class="help" hidden>روی آیفون: دکمه‌ی Share رو بزن و «Add to Home Screen» رو انتخاب کن.</p>
+                    </div>
+                </div>
+                <ul class="setting-list">
+                    <li><button type="button" class="setting-row" data-theme-toggle><svg class="icon when-dark"><use href="#i-sun"/></svg><svg class="icon when-light"><use href="#i-moon"/></svg><span>تغییر تم</span></button></li>
+                    <li><a class="setting-row" href="{% url 'accounts:password_change' %}"><svg class="icon"><use href="#i-key-round"/></svg><span>رمز حساب</span></a></li>
+                    <li><button id="lock-button-3" type="button" class="setting-row"><svg class="icon"><use href="#i-lock"/></svg><span>قفل کردن همه‌ی چت‌روم‌ها</span></button></li>
+                    <li><form method="post" action="{% url 'accounts:logout' %}">{% csrf_token %}<button type="submit" class="setting-row danger"><svg class="icon mirror"><use href="#i-log-out"/></svg><span>خروج</span></button></form></li>
+                </ul>
+            </div>
+        </section>
+    </div>
+
+    <!-- profile of the open room: members and, for the owner, its settings -->
+    <div id="group-sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-room-name" hidden>
+        <div class="sheet-scrim" data-close-sheet></div>
+        <section class="sheet-panel">
+            <header class="sheet-head">
+                <button type="button" class="icon-btn" data-close-sheet aria-label="بستن"><svg class="icon"><use href="#i-x"/></svg></button>
+                <h2>اطلاعات گروه</h2>
+            </header>
+            <div class="sheet-body">
+                <div class="sheet-hero">
+                    <span id="sheet-mark" class="room-mark big"><svg class="icon"><use href="#i-mark"/></svg></span>
+                    <strong id="sheet-room-name" class="hero-name"></strong>
+                    <span id="retention-text" class="help"></span>
+                </div>
+                <p class="secure-line"><svg class="icon sm"><use href="#i-shield-check"/></svg>رمزنگاری سرتاسری: کلید فقط توی مرورگر شماست و سرور فقط متن رمزشده می‌بینه.</p>
+                <section class="rail-section">
+                    <h2 class="rail-title"><span>اعضا</span><span id="members-count-sheet"></span></h2>
+                    <ul id="members-sheet" class="members" aria-live="polite"></ul>
+                    <p class="help mt-2">سرور وضعیت آنلاین یا «دیده‌شد» نگه نمی‌داره، تا ردپایی از رفت‌وآمد شما نمونه.</p>
                 </section>
 
                 <section id="owner-panel" class="rail-section" hidden>
                     <h2 class="rail-title"><span>تنظیمات مدیر گروه</span></h2>
                     <div class="room-card">
+                        <details id="room-details">
+                            <summary class="text-btn pointer">نام و عکس این چت‌روم</summary>
+                            <div class="field mt-2">
+                                <label for="room-name-input">نام چت‌روم (این یکی برای سرور خوانایه)</label>
+                                <div class="color-row">
+                                    <input id="room-name-input" class="input" maxlength="60" autocomplete="off">
+                                    <button id="room-name-save" type="button" class="btn quiet sm">ذخیره</button>
+                                </div>
+                            </div>
+                            <div class="field">
+                                <span class="label">عکس چت‌روم (رمزشده)</span>
+                                <div class="color-row">
+                                    <label class="btn quiet sm file-btn"><svg class="icon sm"><use href="#i-image"/></svg>انتخاب عکس<input id="photo-file" type="file" accept="image/*" hidden></label>
+                                    <button id="photo-clear" type="button" class="btn quiet sm">حذف عکس</button>
+                                </div>
+                                <p class="help">عکس توی مرورگر کوچیک و با کلید چت‌روم رمز می‌شه؛ سرور فقط یه متن رمزشده می‌بینه.</p>
+                            </div>
+                        </details>
                         <div class="field">
                             <span class="label" id="retention-label">مدت نگهداری پیام‌ها</span>
                             <div id="retention" class="seg" role="radiogroup" aria-labelledby="retention-label"></div>
@@ -149,7 +371,32 @@
                             </div>
                             <ul id="invites" class="people"></ul>
                             <button id="invite-make" type="button" class="btn quiet sm">ساخت کد دعوت (۴۸ ساعته)</button>
-                            <p class="help my-2">غیرفعال کردن یه عضو جلوی ورودش رو می‌گیره ولی رمز چت‌روم رو می‌دونه: بعدش رمز چت‌روم رو هم عوض کن.</p>
+                            <p class="help my-2">غیرفعال کردن یه عضو جلوی ورودش رو می‌گیره ولی رمز چت‌رومش رو می‌دونه: بعدش رمز چت‌روم رو هم عوض کن.</p>
+                        </details>
+                        <details id="members-details">
+                            <summary class="text-btn pointer">اعضای این چت‌روم</summary>
+                            <p class="help my-2">فقط تیک‌خورده‌ها این چت‌روم رو توی لیستشون می‌بینن.</p>
+                            <ul id="room-members" class="people"></ul>
+                            <button id="room-members-save" type="button" class="btn quiet sm">ذخیره‌ی اعضا</button>
+                        </details>
+                        <details id="rooms-details">
+                            <summary class="text-btn pointer">چت‌روم جدید یا حذف</summary>
+                            <div class="field mt-2">
+                                <label for="new-room-name">نام چت‌روم جدید</label>
+                                <div class="color-row">
+                                    <input id="new-room-name" class="input" maxlength="60" autocomplete="off">
+                                    <button id="new-room-make" type="button" class="btn quiet sm">بساز</button>
+                                </div>
+                                <p class="help">همه‌ی اعضای فعال توش اضافه می‌شن؛ بعدش می‌تونی کم و زیادشون کنی. رمزش رو بعد از ساخت تعیین می‌کنی.</p>
+                            </div>
+                            <div class="field">
+                                <label for="delete-room-confirm">حذف همین چت‌روم (نامش رو بنویس)</label>
+                                <div class="color-row">
+                                    <input id="delete-room-confirm" class="input" autocomplete="off">
+                                    <button id="delete-room-btn" type="button" class="btn danger sm">حذف</button>
+                                </div>
+                                <p class="help">همه‌ی پیام‌های این چت‌روم برای همیشه پاک می‌شن.</p>
+                            </div>
                         </details>
                         <details id="backup-details">
                             <summary class="text-btn pointer">پشتیبان‌گیری</summary>
@@ -158,59 +405,14 @@
                         </details>
                         <details id="key-details">
                             <summary class="text-btn pointer">عوض کردن رمز چت‌روم</summary>
-                            <p class="help my-2">وقتی کسی از گروه بیرون می‌ره این کار رو بکن. همه‌ی پیام‌های قبلی پاک می‌شن.</p>
+                            <p class="help my-2">وقتی کسی از گروه بیرون می‌ره این کار رو بکن. همه‌ی پیام‌های قبلی این چت‌روم و عکسش پاک می‌شن.</p>
                             <div id="key-slot"></div>
                         </details>
                     </div>
                 </section>
-            </div>
-            <div class="rail-foot">
-                <span id="me-avatar" class="avatar"></span>
-                <div class="me"><strong id="me-name"></strong><a class="text-btn" href="{% url 'accounts:password_change' %}">رمز حساب</a></div>
-                <button id="lock-button" type="button" class="icon-btn" aria-label="قفل کردن چت‌روم" data-tip="قفل کن"><svg class="icon"><use href="#i-lock"/></svg></button>
-                <form method="post" action="{% url 'accounts:logout' %}">{% csrf_token %}<button type="submit" class="exit-btn" aria-label="خروج"><span class="exit-ico"><svg class="icon flip"><use href="#i-log-out"/></svg></span><span class="exit-label">خروج</span></button></form>
-            </div>
-        </aside>
-        <div id="rail-scrim" class="rail-scrim"></div>
-        <div id="ctx" class="ctx" role="menu" aria-label="گزینه‌های پیام" hidden>
-            <button type="button" role="menuitem" data-act="reply"><svg class="icon sm"><use href="#i-reply"/></svg>پاسخ</button>
-            <button type="button" role="menuitem" data-act="copy"><svg class="icon sm"><use href="#i-copy"/></svg>کپی متن</button>
-        </div>
 
-        <main id="chat-main" class="chat">
-            <header class="chat-head">
-                <button id="rail-open" type="button" class="icon-btn menu-btn burger" aria-label="باز کردن منو" aria-controls="rail" aria-expanded="false"><span></span><span></span><span></span></button>
-                <span class="room-mark small"><svg class="icon"><use href="#i-mark"/></svg></span>
-                <div class="chat-title"><strong>چت‌روم اندرون</strong><span id="chat-sub">رمزنگاری سرتاسری</span></div>
-                <span id="conn" class="conn" hidden><svg class="icon"><use href="#i-wifi-off"/></svg>قطع</span>
-                <button id="lock-button-2" type="button" class="icon-btn" aria-label="قفل کردن چت‌روم" data-tip="قفل کن"><svg class="icon"><use href="#i-lock"/></svg></button>
-            </header>
-
-            <div class="thread">
-                <ol id="messages" class="messages" aria-label="پیام‌ها" tabindex="0"></ol>
-                <button id="jump" type="button" class="jump" hidden aria-label="رفتن به آخرین پیام">
-                    <svg class="icon"><use href="#i-chevron-down"/></svg><span id="jump-count" class="count" hidden></span>
-                </button>
             </div>
-
-            <div class="composer">
-                <div id="emoji-panel" class="emoji-panel" hidden><div id="emoji-grid" class="emoji-grid"></div></div>
-                <div id="reply-bar" class="reply-bar" hidden>
-                    <svg class="icon sm"><use href="#i-reply"/></svg>
-                    <div><b id="reply-name"></b><span id="reply-text"></span></div>
-                    <button id="reply-cancel" type="button" class="icon-btn small" aria-label="لغو پاسخ"><svg class="icon sm"><use href="#i-x"/></svg></button>
-                </div>
-                <form id="compose" class="compose" autocomplete="off">
-                    <div class="compose-field">
-                        <button id="emoji-toggle" type="button" class="icon-btn" aria-label="ایموجی" data-tip="ایموجی" aria-expanded="false"><svg class="icon"><use href="#i-smile"/></svg></button>
-                        <textarea id="compose-text" rows="1" placeholder="پیام…" aria-label="پیام" dir="auto" enterkeyhint="send"></textarea>
-                    </div>
-                    <button id="compose-send" type="submit" class="send" aria-label="ارسال" disabled><span class="plane"><svg class="icon"><use href="#i-send"/></svg></span></button>
-                </form>
-                <p id="compose-hint" class="compose-hint" role="alert"></p>
-                <p class="kbd-hint">Enter ارسال · Shift+Enter خط جدید</p>
-            </div>
-        </main>
+        </section>
     </div>
 </div>
 {% endblock %}

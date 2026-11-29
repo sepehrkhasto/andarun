@@ -1,9 +1,12 @@
 """Owner tools: members, invites and the backup download. Staff only.
 
-GET  /api/owner/    members and open invites
+GET  /api/owner/    members, open invites and rooms
 POST /api/owner/    {"action": "invite", "hours": 48}
                     {"action": "revoke_invite", "id": N}
                     {"action": "deactivate" | "activate", "id": N}
+                    {"action": "create_room", "name": "...", "members": [ids]}
+                    {"action": "set_members", "room": N, "members": [ids]}
+                    {"action": "delete_room", "room": N, "confirm": "<room name>"}
 POST /backup/       downloads everything as one JSON file (a plain form post)
 
 Nothing here sees a plaintext message: the backup holds the same ciphertext
@@ -25,12 +28,12 @@ from accounts.models import Invite, User
 from accounts.ratelimit import HOUR, limit_per_user
 
 from .api import api_login_required, error, read_json
-from .models import Message, RoomKey, RoomSettings
+from .models import Message, Room, RoomKey
 
 log = logging.getLogger("andarun.security")
 
 BACKUP_FORMAT = "andarun-backup"
-BACKUP_VERSION = 1
+BACKUP_VERSION = 2
 
 
 def staff_only(view):
@@ -49,9 +52,14 @@ def overview():
             "username": u.username,
             "is_staff": u.is_staff,
             "is_active": u.is_active,
+            "color": u.color,
             "date_joined": u.date_joined.isoformat(),
         }
         for u in User.objects.order_by("date_joined")
+    ]
+    rooms = [
+        {"id": r.id, "name": r.name, "members": [m.id for m in r.members.all()]}
+        for r in Room.objects.prefetch_related("members")
     ]
     invites = [
         {"id": i.id, "expires_at": i.expires_at.isoformat(), "created_at": i.created_at.isoformat()}
@@ -60,6 +68,7 @@ def overview():
     return {
         "members": members,
         "invites": invites,
+        "rooms": rooms,
         "capacity": settings.ROOM_MAX_MEMBERS,
         "active": sum(1 for m in members if m["is_active"]),
     }
@@ -110,31 +119,92 @@ def owner(request):
             target.is_active = action == "activate"
             target.save(update_fields=["is_active"])
         log.warning("%s %r by %r", action, target.username, request.user.username)
+    elif action == "create_room":
+        name = data.get("name")
+        if not isinstance(name, str) or not 1 <= len(name.strip()) <= 60 or "\n" in name or "\r" in name:
+            return error("the name must be 1 to 60 characters on one line", 400)
+        if Room.objects.count() >= settings.MAX_ROOMS:
+            return error(f"at most {settings.MAX_ROOMS} rooms", 400)
+        ids = clean_ids(data.get("members"))
+        if ids is None:
+            return error("members must be a list of ids", 400)
+        with transaction.atomic():
+            room = Room.objects.create(name=name.strip(), retention_days=settings.MESSAGE_RETENTION_DAYS)
+            room.members.set(members_for(ids))
+        log.info("room %r created by %r", room.name, request.user.username)
+        result = {"room": room.id}
+
+    elif action == "set_members":
+        room = Room.objects.filter(id=data.get("room")).first()
+        ids = clean_ids(data.get("members"))
+        if room is None:
+            return error("no such room", 404)
+        if ids is None:
+            return error("members must be a list of ids", 400)
+        room.members.set(members_for(ids))
+        log.warning("members of room %r changed by %r", room.name, request.user.username)
+
+    elif action == "delete_room":
+        room = Room.objects.filter(id=data.get("room")).first()
+        if room is None:
+            return error("no such room", 404)
+        if data.get("confirm") != room.name:
+            return error("type the room name to confirm", 400)
+        if Room.objects.count() <= 1:
+            return error("the last room cannot be deleted", 400)
+        room.delete()
+        log.warning("room %r deleted by %r", room.name, request.user.username)
     else:
         return error("unknown action", 400)
 
     return JsonResponse({**overview(), **result})
 
 
+def clean_ids(value):
+    if not isinstance(value, list) or len(value) > 100:
+        return None
+    if any(isinstance(i, bool) or not isinstance(i, int) for i in value):
+        return None
+    return set(value)
+
+
+def members_for(ids):
+    """The chosen active accounts, plus every owner: the owner is in all rooms."""
+    chosen = User.objects.filter(id__in=ids, is_active=True)
+    return list(chosen) + list(User.objects.filter(is_staff=True).exclude(id__in=[u.id for u in chosen]))
+
+
 def build_backup():
-    key = RoomKey.current()
-    room = RoomSettings.load()
+    room_rows = list(Room.objects.prefetch_related("members").order_by("id"))
+    index = {room.id: n for n, room in enumerate(room_rows)}
+    keys = {}
+    for key in RoomKey.objects.order_by("id"):
+        keys[key.room_id] = key            # the last one per room is the current one
     return {
         "format": BACKUP_FORMAT,
         "version": BACKUP_VERSION,
         "created_at": timezone.now().isoformat(),
-        "room_key": None if key is None else {
-            "salt": key.salt, "iterations": key.iterations,
-            "check_iv": key.check_iv, "check_ciphertext": key.check_ciphertext,
-            "created_at": key.created_at.isoformat(),
-        },
-        "settings": {"retention_days": room.retention_days},
+        "rooms": [
+            {
+                "name": r.name, "auto_join": r.auto_join, "retention_days": r.retention_days,
+                "created_at": r.created_at.isoformat(),
+                "photo_iv": r.photo_iv, "photo_ciphertext": r.photo_ciphertext,
+                "members": sorted(m.username for m in r.members.all()),
+                "key": None if r.id not in keys else {
+                    "salt": keys[r.id].salt, "iterations": keys[r.id].iterations,
+                    "check_iv": keys[r.id].check_iv, "check_ciphertext": keys[r.id].check_ciphertext,
+                    "created_at": keys[r.id].created_at.isoformat(),
+                },
+            }
+            for r in room_rows
+        ],
         # password hashes are needed to restore accounts: keep this file private
         "users": [
             {
                 "username": u.username, "password": u.password,
                 "is_staff": u.is_staff, "is_superuser": u.is_superuser,
-                "is_active": u.is_active, "date_joined": u.date_joined.isoformat(),
+                "is_active": u.is_active, "color": u.color,
+                "date_joined": u.date_joined.isoformat(),
             }
             for u in User.objects.order_by("id")
         ],
@@ -149,8 +219,8 @@ def build_backup():
         ],
         "messages": [
             {
-                "id": m.id, "sender": m.sender.username, "iv": m.iv,
-                "ciphertext": m.ciphertext, "created_at": m.created_at.isoformat(),
+                "id": m.id, "room": index[m.room_id], "sender": m.sender.username,
+                "iv": m.iv, "ciphertext": m.ciphertext, "created_at": m.created_at.isoformat(),
             }
             for m in Message.objects.select_related("sender").order_by("id")
         ],

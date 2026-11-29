@@ -8,10 +8,13 @@ The name means "inside" in Persian: the private inner quarter of a traditional P
 
 ## Features
 
-- One chat room for up to 8 members; sign-up only with a one-time invite code
+- A chat list with several rooms (each with its own password, members and retention); sign-up only with a one-time invite code
 - Messages encrypted in the browser with AES-256-GCM; the key is derived from a shared room password with PBKDF2 and never leaves the browser
 - Polling for new messages (no WebSocket), so it runs on simple hosts such as PythonAnywhere with SQLite
 - Messages expire after a period the room owner chooses
+- Reactions, replies, edit, delete, pin, polls, mentions and search inside the room; all of these are encrypted too, so the server cannot tell them from ordinary messages
+- Installable on iPhone and Android (PWA); notifications only while the app is open
+- Owner tools inside the app: invites, deactivate members, rooms, a room name and an encrypted room photo, and a manual JSON backup (`manage.py restore_backup` brings it back)
 - Strict security setup: CSP with Trusted Types, rate limits, Argon2id, security headers
 
 What this protects against, and what it cannot: [SECURITY.md](SECURITY.md).

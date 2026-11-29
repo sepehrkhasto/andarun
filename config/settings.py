@@ -165,6 +165,7 @@ ROOM_MAX_MEMBERS = 8
 # Default message retention for a new room, in days (None keeps them
 # forever). The room owner changes it later from the chat.
 MESSAGE_RETENTION_DAYS = 7
+MAX_ROOMS = 20
 
 # Largest padded plaintext the server accepts, in bytes.
 MESSAGE_MAX_BYTES = 4096
@@ -258,6 +259,8 @@ SECURE_CSP = {
     "font-src": [CSP.SELF],
     "connect-src": [CSP.SELF],
     "form-action": [CSP.SELF],
+    "manifest-src": [CSP.SELF],
+    "worker-src": [CSP.SELF],
     "base-uri": [CSP.NONE],
     "frame-ancestors": [CSP.NONE],
 }

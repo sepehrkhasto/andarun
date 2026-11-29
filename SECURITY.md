@@ -20,6 +20,13 @@ Andarun is one encrypted chat room for a small, invite-only group (up to 8 peopl
 | Account takeover | Argon2id password hashing, rate limits on login, sign-up and password change, invite-only sign-up with single-use codes stored as hashes. |
 | XSS, clickjacking, CSRF | Strict Content Security Policy (no inline scripts, nothing from other sites), Trusted Types on the room page, text rendered only with `textContent`, `X-Frame-Options: DENY`, CSRF tokens on every write, `SameSite` and `__Host-` cookies. |
 
+### Notes on rooms (v2)
+
+- Room names are stored readable, because the chat list must show them before a password is typed. Everything inside a room, including the room photo, is encrypted with that room's key.
+- Reactions, edits, deletes, pins, polls and votes are ordinary encrypted messages, so the server cannot tell them apart. Who may edit or delete a message is checked in the browser against the sender the server records.
+- Notifications work only while the app is open. They never contain the message, the sender or the room name.
+- The service worker keeps copies of static files only, never pages or the API.
+
 ### Not protected (limits of a web app)
 
 - **Real names.** Usernames are visible to every member and to the server. Sign-up requires confirming that the username is a pseudonym, but nobody can check it: pick a name that cannot be linked to you.

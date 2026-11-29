@@ -81,7 +81,7 @@ class AuthHardeningTests(TestCase):
         user = User.objects.create_user("ali", PASSWORD)
         self.client.force_login(user)
         User.objects.filter(pk=user.pk).update(is_active=False)
-        self.assertEqual(self.client.get(reverse("chat:api_messages")).status_code, 401)
+        self.assertEqual(self.client.get(reverse("chat:api_messages", args=[1])).status_code, 401)
         self.assertEqual(self.client.get(reverse("chat:room")).status_code, 302)
 
     def test_logout_needs_post(self):
@@ -91,7 +91,7 @@ class AuthHardeningTests(TestCase):
         user = User.objects.create_user("ali", PASSWORD)
         self.client.force_login(user)
         body = json.dumps({"ciphertext": "A" * 70_000})
-        response = self.client.post(reverse("chat:api_messages"), body, content_type="application/json")
+        response = self.client.post(reverse("chat:api_messages", args=[1]), body, content_type="application/json")
         self.assertIn(response.status_code, (400, 413))
 
 
@@ -99,8 +99,8 @@ class ApiRateLimitTests(TestCase):
     def test_sending_is_rate_limited(self):
         user = User.objects.create_user("ali", PASSWORD)
         self.client.force_login(user)
-        url = reverse("chat:api_messages")
-        codes = [self.client.post(url, "{}", content_type="application/json").status_code for _ in range(31)]
+        url = reverse("chat:api_messages", args=[1])
+        codes = [self.client.post(url, "{}", content_type="application/json").status_code for _ in range(61)]
         self.assertEqual(codes[-1], 429)
         self.assertNotIn(429, codes[:-1])
 
