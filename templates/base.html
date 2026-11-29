@@ -1,0 +1,50 @@
+{% load static %}
+<!doctype html>
+<html lang="fa" dir="rtl" data-theme="light">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+    <meta name="theme-color" content="#E9EDF0">
+    <meta name="color-scheme" content="light dark">
+    <title>{% block title %}اندرون{% endblock %}</title>
+    <meta name="robots" content="noindex, nofollow">
+    <link rel="icon" href="data:,">
+    <link rel="preload" href="{% static 'fonts/Vazirmatn-Variable.woff2' %}" as="font" type="font/woff2" crossorigin>
+    <script src="{% static 'js/theme.js' %}"></script>
+    <link rel="stylesheet" href="{% static 'css/style.css' %}">
+    {% block head %}{% endblock %}
+</head>
+<body class="{% block body_class %}{% endblock %}">
+    {% include "partials/icons.html" %}
+    <a class="skip-link" href="#main">رفتن به محتوا</a>
+    {% block shell %}
+    <div class="auth-layout">
+    <div class="auth-col">
+    <header class="topbar">
+        <a href="{% url 'chat:room' %}" class="brand"><svg class="icon" aria-hidden="true"><use href="#i-mark"/></svg>اندرون</a>
+        <nav aria-label="حساب">
+            {% if user.is_authenticated %}
+            <span class="who" dir="ltr">{{ user.username }}</span>
+            <a class="btn quiet sm" href="{% url 'accounts:password_change' %}">رمز حساب</a>
+            <form method="post" action="{% url 'accounts:logout' %}">
+                {% csrf_token %}
+                <button type="submit" class="btn quiet sm">خروج</button>
+            </form>
+            {% endif %}
+            <button type="button" class="icon-btn" data-theme-toggle aria-label="تغییر تم" data-tip="تغییر تم">
+                <svg class="icon when-dark"><use href="#i-sun"/></svg><svg class="icon when-light"><use href="#i-moon"/></svg>
+            </button>
+        </nav>
+    </header>
+    <main id="main" class="page">
+        {% block content %}{% endblock %}
+    </main>
+    </div>
+    <aside class="auth-art" aria-hidden="true">
+        <svg class="khatam"><use href="#i-khatam"/></svg>
+        <p class="art-title">اندرون</p>
+    </aside>
+    </div>
+    {% endblock %}
+</body>
+</html>

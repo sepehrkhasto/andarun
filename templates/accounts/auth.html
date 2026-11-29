@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block body_class %}auth{% endblock %}
+{% block title %}{% if side == "signup" %}ثبت‌نام{% else %}ورود{% endif %} | اندرون{% endblock %}
+{% block head %}<script src="{% static 'js/auth.js' %}" defer></script>{% endblock %}
+
+{% block content %}
+{# Login and signup share one card. The radios come first so CSS can react to them; JS only adds the height, the URL and the focus. #}
+<div class="flip" data-login-url="{% url 'accounts:login' %}{% if next %}?next={{ next|urlencode }}{% endif %}" data-signup-url="{% url 'accounts:signup' %}" data-login-title="ورود | اندرون" data-signup-title="ثبت‌نام | اندرون">
+    <input type="radio" class="flip-radio" name="side" id="side-login" value="login"{% if side != "signup" %} checked{% endif %}>
+    <input type="radio" class="flip-radio" name="side" id="side-signup" value="signup"{% if side == "signup" %} checked{% endif %}>
+    <div class="flip-switch" role="presentation">
+        <label for="side-login">ورود</label>
+        <label for="side-signup">ثبت‌نام</label>
+        <span class="thumb" aria-hidden="true"></span>
+    </div>
+
+    <div class="flip-stage">
+        <div class="flip-inner">
+            <section class="face front" aria-labelledby="login-title">
+                <div class="auth-head">
+                    <div class="mark"><svg class="icon"><use href="#i-mark"/></svg></div>
+                    <h1 id="login-title">ورود به اندرون</h1>
+                    <p>چت‌روم خصوصی و رمزنگاری‌شده برای خودمون.</p>
+                </div>
+                <form method="post" action="{% url 'accounts:login' %}" class="auth-card">
+                    {% csrf_token %}
+                    {{ login_form.as_p }}
+                    <input type="hidden" name="next" value="{{ next }}">
+                    <button type="submit" class="btn">ورود</button>
+                </form>
+            </section>
+
+            <section class="face back" aria-labelledby="signup-title">
+                <div class="auth-head">
+                    <div class="mark"><svg class="icon"><use href="#i-key-round"/></svg></div>
+                    <h1 id="signup-title">ثبت‌نام با دعوت</h1>
+                </div>
+                <div class="notice" role="note">
+                    <svg class="icon sm"><use href="#i-triangle-alert"/></svg>
+                    <p><strong>نام کاربری حتماً مستعار باشه.</strong> بقیه‌ی اعضا و خود سرور این اسم رو می‌بینن، پس اسم واقعی، فامیلی، شماره یا آیدی شبکه‌های دیگه‌ات رو نذار.</p>
+                </div>
+                <form method="post" action="{% url 'accounts:signup' %}" class="auth-card spaced">
+                    {% csrf_token %}
+                    {{ signup_form.as_p }}
+                    <button type="submit" class="btn">ساخت حساب</button>
+                </form>
+            </section>
+        </div>
+    </div>
+</div>
+{% endblock %}

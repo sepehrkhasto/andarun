@@ -1,6 +1,7 @@
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
 from django.db import models
 from django.core.validators import RegexValidator
+from django.utils import timezone
 
 
 
@@ -25,6 +26,11 @@ class UserManager(BaseUserManager):
         user.save(using=self._db)
 
         return user
+
+
+    def get_by_natural_key(self, username):
+        # usernames are stored in lowercase, so "Ali" must also log in as "ali"
+        return super().get_by_natural_key(username.strip().lower())
 
 
     def create_user(self, username, password=None, **extra):
@@ -60,3 +66,43 @@ class User(AbstractBaseUser,PermissionsMixin):
 
     objects = UserManager()
 
+
+class Invite(models.Model):
+    # only the SHA-256 of the code is kept; the code itself is shown once
+    code_hash = models.CharField(max_length=64, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    used_at = models.DateTimeField(null=True, blank=True)
+    used_by = models.OneToOneField(
+        User,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="invite",
+    )
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"Invite #{self.pk} ({self.status})"
+
+    @property
+    def status(self):
+        if self.used_at:
+            return "used"
+        if self.expires_at <= timezone.now():
+            return "expired"
+        return "open"
+
+    @classmethod
+    def usable(cls):
+        return cls.objects.filter(used_at__isnull=True, expires_at__gt=timezone.now())
+
+
+class RateLimit(models.Model):
+    """One fixed-window counter. See accounts/ratelimit.py."""
+    # HMAC of scope + identifier: the table never holds an IP or username
+    key = models.CharField(max_length=64, primary_key=True)
+    window_start = models.DateTimeField()
+    count = models.PositiveIntegerField(default=0)
