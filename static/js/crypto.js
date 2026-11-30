@@ -134,6 +134,55 @@ export async function openAccountKey(passphrase, params) {
     }
 }
 
+
+// ---------- remembering the unlocked account key on this device ----------
+//
+// The unlocked private key is a non-extractable CryptoKey: JavaScript can use it but never
+// read its bytes. IndexedDB can store such an object, so the passphrase is asked once per
+// device instead of every visit. Logging out deletes it.
+
+const REMEMBER_DB = "andarun-device";
+
+function rememberDb() {
+    return new Promise((resolve, reject) => {
+        const request = indexedDB.open(REMEMBER_DB, 1);
+        request.onupgradeneeded = () => request.result.createObjectStore("account");
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+    });
+}
+
+async function rememberRun(mode, work) {
+    const db = await rememberDb();
+    try {
+        return await new Promise((resolve, reject) => {
+            const tx = db.transaction("account", mode);
+            const out = work(tx.objectStore("account"));
+            tx.oncomplete = () => resolve(out && out.result);
+            tx.onerror = () => reject(tx.error);
+        });
+    } finally {
+        db.close();
+    }
+}
+
+export async function rememberAccount(username, account) {
+    try { await rememberRun("readwrite", (store) => store.put({ priv: account.priv, publicKey: account.publicKey }, username)); }
+    catch { /* private mode or no IndexedDB: the passphrase is asked next time */ }
+}
+
+// The saved key, only if it still matches the public key the server holds.
+export async function recallAccount(username, publicKey) {
+    try {
+        const saved = await rememberRun("readonly", (store) => store.get(username));
+        return saved && saved.publicKey === publicKey && saved.priv ? { priv: saved.priv, publicKey } : null;
+    } catch { return null; }
+}
+
+export async function forgetAccount() {
+    try { await rememberRun("readwrite", (store) => store.clear()); } catch { /* nothing saved */ }
+}
+
 async function sharedKey(priv, theirPublic, salt, info) {
     const theirs = await crypto.subtle.importKey("raw", fromB64(theirPublic), CURVE, false, []);
     const bits = await crypto.subtle.deriveBits({ name: "ECDH", public: theirs }, priv, 256);
@@ -223,6 +272,8 @@ export function unpad(padded) {
 //   {k:"r", u, x, e, on}    reaction e on message x, on or off
 //   {k:"p", u, x, on}       pin or unpin message x
 //   {k:"v", u, x, i}        vote for option i of poll x
+//   {k:"b", u, a, s:[[name, amount]...], n?, c?}  a bill: total a, shares s, title n, card c
+//   {k:"y", u, x, w, on}    person w paid their share of bill x, or not
 // "x" is the "u" of the message it is about. Who may do what is decided by
 // the browsers from the sender name the server attaches, which GCM covers.
 export function newUid() {
@@ -292,6 +343,22 @@ export async function decryptMessage(key, keyId, message) {
         case "v":
             if (!str(data.x, 40) || !Number.isInteger(data.i) || data.i < 0 || data.i > 5) throw new Error("bad vote");
             return { kind: "vote", uid: data.u, target: data.x, index: data.i };
+        case "b": {
+            const shares = data.s;
+            const ok = Number.isSafeInteger(data.a) && data.a > 0 && data.a <= 100_000_000_000
+                && Array.isArray(shares) && shares.length >= 1 && shares.length <= 40
+                && shares.every((x) => Array.isArray(x) && x.length === 2 && str(x[0], 20) && x[0]
+                    && Number.isSafeInteger(x[1]) && x[1] >= 0)
+                && new Set(shares.map((x) => x[0])).size === shares.length
+                && shares.reduce((sum, x) => sum + x[1], 0) === data.a
+                && (data.n === undefined || str(data.n, 60))
+                && (data.c === undefined || (typeof data.c === "string" && /^\d{16}$/.test(data.c)));
+            if (!ok) throw new Error("bad bill");
+            return { kind: "bill", uid: data.u, total: data.a, shares, title: data.n || "", card: data.c || "" };
+        }
+        case "y":
+            if (!str(data.x, 40) || !str(data.w, 20) || !data.w || typeof data.on !== "boolean") throw new Error("bad paid mark");
+            return { kind: "paid", uid: data.u, target: data.x, who: data.w, on: data.on };
         default:
             throw new Error("unknown kind");
     }

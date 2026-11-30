@@ -30,6 +30,9 @@ const URLS = {
     requests: app.dataset.requestsUrl,
     groups: app.dataset.groupsUrl,
     tehran: app.dataset.tehranUrl,
+    escape: app.dataset.escapeUrl,
+    prayer: app.dataset.prayerUrl,
+    market: app.dataset.marketUrl,
 };
 const SAVED_NAME = "پیام‌های ذخیره‌شده";
 const CSRF = document.querySelector('meta[name="csrf-token"]').content;
@@ -318,8 +321,9 @@ function dayLabel(date) {
 // ---------- screens ----------
 
 function show(name) {
-    for (const id of ["boot", "home", "gate", "room", "channel"]) $(id).hidden = id !== name;
-    if (name !== "channel") stopChannel();
+    for (const id of ["boot", "home", "gate", "room", "channel", "escape", "prayer", "market"]) $(id).hidden = id !== name;
+    if (name !== "channel" && name !== "prayer") stopChannel();
+    if (name !== "market") clearInterval(marketTimer);
 }
 
 function gateShow(name) {
@@ -346,17 +350,21 @@ function renderRoomList() {
     if (sig === roomListSig) return;          // nothing visible changed: leave the list (and its hover/focus) alone
     list.classList.toggle("enter", roomListSig === null);   // the entrance plays once per visit, not at every poll
     roomListSig = sig;
-    const channel = el("li");
-    const channelButton = el("button", "room-item");
-    channelButton.type = "button";
-    const channelMark = el("span", "room-mark");
-    channelMark.replaceChildren(icon("sun"));
-    const channelText = el("span", "room-item-text");
-    channelText.append(el("strong", "", "ساعت و هوای تهران"), el("span", "room-item-sub", "کانال"));
-    channelButton.append(channelMark, channelText);
-    channelButton.addEventListener("click", openChannel);
-    channel.append(channelButton);
-    list.replaceChildren(channel, ...shown.map((room) => {
+    const channelRow = (title, iconName, onClick) => {
+        const item = el("li");
+        const button = el("button", "room-item");
+        button.type = "button";
+        const mark = el("span", "room-mark");
+        mark.replaceChildren(icon(iconName));
+        const text = el("span", "room-item-text");
+        text.append(el("strong", "", title), el("span", "room-item-sub", "کانال"));
+        button.append(mark, text);
+        button.addEventListener("click", onClick);
+        item.append(button);
+        return item;
+    };
+    const channels = [channelRow("ساعت و هوای تهران", "sun", openChannel), channelRow("تاریخ و اوقات شرعی تهران", "moon", openPrayer), channelRow("قیمت ارز دیجیتال", "chart", openMarket), channelRow("اتاق‌فرارها", "door-open", openEscape)];
+    list.replaceChildren(...channels, ...shown.map((room) => {
         const item = el("li");
         const button = el("button", "room-item");
         button.type = "button";
@@ -618,8 +626,20 @@ function askAccountPassphrase(params) {
 async function ensureAccount() {
     if (account) return account;
     const params = await api(URLS.accountKey);
+    if (params.exists) account = await box.recallAccount(ME, params.public_key);
+    if (account) return account;
     account = await askAccountPassphrase(params);
+    if (account) box.rememberAccount(ME, account);
     return account;
+}
+
+// leaving the account removes the saved key from this device
+for (const form of document.querySelectorAll('form[action="' + app.dataset.logoutUrl + '"]')) {
+    form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        await box.forgetAccount();
+        form.submit();
+    });
 }
 
 // The key of a private chat or of saved messages: from my account key, no typed password.
@@ -1021,6 +1041,8 @@ function newModel(message, p) {
     return {
         uid: p.uid, kind: p.kind, message, text: p.text ?? "", reply: p.reply ?? null, mentions: p.mentions ?? [],
         poll: p.kind === "poll" ? { question: p.question, options: p.options } : null,
+        bill: p.kind === "bill" ? { total: p.total, shares: p.shares, title: p.title, card: p.card } : null,
+        paid: new Set(),
         edited: false, deleted: false, pinned: false, pinAt: 0,
         reactions: new Map(), votes: new Map(),
         node: null, grouped: false, broken: "", confirmed: false,
@@ -1062,6 +1084,13 @@ function applyOp(current, sender, op, rowId) {
             target.pinned = op.on;
             target.pinAt = rowId;
             return { changed: target };
+        case "paid": {
+            // a person marks their own share; the one who paid may mark anybody's
+            const owes = target.kind === "bill" && !target.deleted && target.bill.shares.some((x) => x[0] === op.who);
+            if (!owes || (sender !== op.who && sender !== target.message.sender)) return {};
+            if (op.on) target.paid.add(op.who); else target.paid.delete(op.who);
+            return { changed: target };
+        }
         case "vote":
             if (target.kind === "poll" && !target.deleted && op.index < target.poll.options.length) {
                 target.votes.set(sender, op.index);
@@ -1081,7 +1110,7 @@ function ingest(current, message, result) {
         return { created: model };
     }
     const p = result.opened;
-    const isMessage = p.kind === "text" || p.kind === "poll";
+    const isMessage = p.kind === "text" || p.kind === "poll" || p.kind === "bill";
     if (current.uids.has(p.uid)) {
         if (!isMessage) return {};
         const model = newModel(message, { uid: `replay-${message.id}`, kind: "text" });
@@ -1268,6 +1297,7 @@ function excerpt(text) {
 }
 
 function shownText(model) {
+    if (model.kind === "bill") return model.bill.title || "دنگ";
     return model.kind === "poll" ? model.poll.question : model.text;
 }
 
@@ -1310,6 +1340,8 @@ function buildBubble(current, model) {
         }
         if (model.kind === "poll") {
             bubble.append(buildPoll(current, model));
+        } else if (model.kind === "bill") {
+            bubble.append(buildBill(model));
         } else {
             const body = el("p", "msg-text");
             body.dir = "auto";
@@ -1479,6 +1511,8 @@ function rawOf(op) {
         case "pin": return { k: "p", u: op.uid, x: op.target, on: op.on };
         case "vote": return { k: "v", u: op.uid, x: op.target, i: op.index };
         case "poll": return { k: "q", u: op.uid, q: op.question, o: op.options };
+        case "bill": return { k: "b", u: op.uid, a: op.total, s: op.shares, ...(op.title ? { n: op.title } : {}), ...(op.card ? { c: op.card } : {}) };
+        case "paid": return { k: "y", u: op.uid, x: op.target, w: op.who, on: op.on };
         default: throw new Error("unknown op");
     }
 }
@@ -1543,6 +1577,56 @@ function setPin(model, on) {
 
 function vote(model, index) {
     if (state && model.votes.get(ME) !== index) sendOp(state, { kind: "vote", target: model.uid, index });
+}
+
+function markPaid(model, who, on) {
+    if (state) sendOp(state, { kind: "paid", target: model.uid, who, on });
+}
+
+const toman = (n) => `${nf.format(n)} تومان`;
+const cardText = (digits) => digits.replace(/(\d{4})(?=\d)/g, "$1 ");
+
+function buildBill(model) {
+    const { bill } = model;
+    const payer = model.message.sender;
+    const box_ = el("div", "bill");
+    const head = el("div", "bill-head");
+    head.append(icon("receipt", "sm"), el("strong", "", bill.title || "دنگ"));
+    box_.append(head, el("p", "bill-total", `${toman(bill.total)} · پرداخت با ${payer}`));
+    if (bill.card) {
+        const card = el("button", "bill-card");
+        card.type = "button";
+        card.append(el("bdi", "", cardText(bill.card)), icon("copy", "sm"));
+        card.setAttribute("aria-label", "کپی شماره کارت");
+        card.addEventListener("click", async () => {
+            try { await navigator.clipboard.writeText(bill.card); toast("شماره کارت کپی شد.", "ok"); }
+            catch { toast("کپی نشد.", "error"); }
+        });
+        box_.append(card);
+    }
+    const list = el("ul", "bill-list");
+    let settled = 0;
+    for (const [name, amount] of bill.shares) {
+        const mineRow = name === ME;
+        const done = name === payer || model.paid.has(name);
+        if (done) settled++;
+        const row = el("li", `bill-row${done ? " done" : ""}`);
+        row.append(el("span", "bill-name", name), el("span", "bill-amount", toman(amount)));
+        if (name === payer) {
+            row.append(el("span", "bill-state", "پرداخت‌کننده"));
+        } else if (mineRow || payer === ME) {
+            const button = el("button", `bill-pay${done ? " on" : ""}`, done ? "پرداخت شد" : "پرداخت نشده");
+            button.type = "button";
+            button.setAttribute("aria-pressed", String(done));
+            button.addEventListener("click", () => markPaid(model, name, !done));
+            row.append(button);
+        } else {
+            row.append(el("span", "bill-state", done ? "پرداخت شد" : "پرداخت نشده"));
+        }
+        list.append(row);
+    }
+    box_.append(list, el("span", "poll-total", `${nf.format(settled)} از ${nf.format(bill.shares.length)} تسویه شده`));
+    return box_;
 }
 
 function deleteMessage(model) {
@@ -2115,6 +2199,133 @@ $("poll-form").addEventListener("submit", (event) => {
     pollDialog.close();
 });
 
+// ---------- bill dialog ----------
+
+const billDialog = $("bill-dialog");
+let billMode = "equal";
+
+const DIGITS = { "۰": "0", "۱": "1", "۲": "2", "۳": "3", "۴": "4", "۵": "5", "۶": "6", "۷": "7", "۸": "8", "۹": "9",
+    "٠": "0", "١": "1", "٢": "2", "٣": "3", "٤": "4", "٥": "5", "٦": "6", "٧": "7", "٨": "8", "٩": "9" };
+const latin = (text) => String(text).replace(/[۰-۹٠-٩]/g, (d) => DIGITS[d]);
+const amountOf = (text) => {
+    const digits = latin(text).replace(/[^0-9]/g, "");
+    return digits ? Number(digits) : 0;
+};
+
+function billPeople() {
+    return [...$("bill-people").children].map((row) => ({
+        name: row.dataset.name,
+        on: row.querySelector("input[type=checkbox]").checked,
+        input: row.querySelector("input[type=text]"),
+    }));
+}
+
+// the shares as they stand now, or null while the form is not complete
+function billShares() {
+    const total = amountOf($("bill-total").value);
+    const chosen = billPeople().filter((x) => x.on);
+    if (!total || !chosen.length) return null;
+    if (billMode === "equal") {
+        const base = Math.floor(total / chosen.length);
+        const extra = total - base * chosen.length;       // the first few pay one toman more
+        return chosen.map((x, i) => [x.name, base + (i < extra ? 1 : 0)]);
+    }
+    return chosen.map((x) => [x.name, amountOf(x.input.value)]);
+}
+
+function refreshBill() {
+    const total = amountOf($("bill-total").value);
+    const people = billPeople();
+    const shares = billShares();
+    for (const person of people) {
+        person.input.disabled = billMode === "equal" || !person.on;
+        if (billMode === "equal") {
+            const share = shares?.find((x) => x[0] === person.name);
+            person.input.value = share ? nf.format(share[1]) : "";
+        }
+    }
+    const message = $("bill-sum");
+    message.classList.remove("error");
+    if (!total) { message.textContent = ""; return; }
+    if (!shares) { message.textContent = "دست‌کم یه نفر رو انتخاب کن."; return; }
+    const sum = shares.reduce((a, x) => a + x[1], 0);
+    if (sum === total) message.textContent = `جمع سهم‌ها: ${toman(sum)}`;
+    else {
+        message.classList.add("error");
+        message.textContent = sum < total ? `${toman(total - sum)} کم داره.` : `${toman(sum - total)} بیشتره.`;
+    }
+}
+
+function setBillMode(mode) {
+    billMode = mode;
+    $("bill-equal").classList.toggle("on", mode === "equal");
+    $("bill-custom").classList.toggle("on", mode === "custom");
+    $("bill-equal").setAttribute("aria-pressed", String(mode === "equal"));
+    $("bill-custom").setAttribute("aria-pressed", String(mode === "custom"));
+    refreshBill();
+}
+
+$("bill-open").addEventListener("click", () => {
+    if (!state) return;
+    $("bill-name").value = "";
+    $("bill-total").value = "";
+    $("bill-card").value = "";
+    const list = $("bill-people");
+    list.replaceChildren();
+    const names = state.roster.map((m) => m.username);
+    if (!names.includes(ME)) names.unshift(ME);
+    for (const name of names) {
+        const row = el("li", "bill-pick");
+        row.dataset.name = name;
+        const check = document.createElement("input");
+        check.type = "checkbox";
+        check.checked = true;
+        check.id = `bill-check-${name}`;
+        const label = el("label", "", name === ME ? `${name} (من)` : name);
+        label.htmlFor = check.id;
+        const amount = document.createElement("input");
+        amount.type = "text";
+        amount.inputMode = "numeric";
+        amount.className = "input";
+        amount.dir = "ltr";
+        amount.setAttribute("aria-label", `سهم ${name}`);
+        check.addEventListener("change", refreshBill);
+        amount.addEventListener("input", refreshBill);
+        row.append(check, label, amount);
+        list.append(row);
+    }
+    setBillMode("equal");
+    billDialog.showModal();
+    $("bill-total").focus();
+});
+$("bill-total").addEventListener("input", refreshBill);
+$("bill-equal").addEventListener("click", () => setBillMode("equal"));
+$("bill-custom").addEventListener("click", () => {
+    if (billMode === "custom") return;
+    // start from the equal split, so each amount can be changed from there
+    const shares = billShares();
+    for (const person of billPeople()) {
+        const share = shares?.find((x) => x[0] === person.name);
+        person.input.value = share ? String(share[1]) : "";
+    }
+    setBillMode("custom");
+});
+for (const id of ["bill-cancel", "bill-cancel-x"]) $(id).addEventListener("click", () => billDialog.close());
+$("bill-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const current = state;
+    const total = amountOf($("bill-total").value);
+    const shares = billShares();
+    if (!current || !total || !shares) { toast("مبلغ و دست‌کم یه نفر لازمه.", "error"); return; }
+    if (shares.reduce((a, x) => a + x[1], 0) !== total) { toast("جمع سهم‌ها با مبلغ کل یکی نیست.", "error"); return; }
+    const card = latin($("bill-card").value).replace(/[\s-]/g, "");
+    if (card && !/^\d{16}$/.test(card)) { toast("شماره کارت باید ۱۶ رقم باشه.", "error"); return; }
+    const op = { kind: "bill", total, shares, title: $("bill-name").value.trim(), card };
+    if (box.paddedSize(rawOf({ ...op, uid: "x" })) > box.MAX_PADDED) { toast("پیام خیلی طولانیه.", "error"); return; }
+    sendOp(current, op, { local: false });
+    billDialog.close();
+});
+
 // ---------- emoji ----------
 
 const EMOJI = ("😀 😂 🥹 😊 😍 😘 😎 🤔 😅 😭 😡 🥳 🙏 👍 👎 👏 🙌 💪 👀 🔥 ✨ ❤️ 💔 🎉 " +
@@ -2181,7 +2392,7 @@ MOBILE.addEventListener("change", () => { if (!MOBILE.matches) closeDrawer(); })
 
 // ---------- sheets: my settings, and the room's profile ----------
 
-const SHEET_BEHIND = ["home", "gate", "room", "channel"];
+const SHEET_BEHIND = ["home", "gate", "room", "channel", "escape", "prayer", "market"];
 let sheetOpener = null;
 
 function openSheet(id, opener) {
@@ -2357,6 +2568,8 @@ const WEATHER_TEXT = (code) => {
     if (code >= 95) return "رعدوبرق";
     return "";
 };
+const aqiLevel = (v) => (v <= 50 ? 1 : v <= 100 ? 2 : v <= 150 ? 3 : v <= 200 ? 4 : v <= 300 ? 5 : 6);
+const AQI_TEXT = (v) => ["", "خوب", "متوسط", "ناسالم برای گروه‌های حساس", "ناسالم", "خیلی ناسالم", "خطرناک"][aqiLevel(v)];
 const clockFmt = new Intl.DateTimeFormat("fa-IR", { timeZone: "Asia/Tehran", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 const clockDateFmt = new Intl.DateTimeFormat("fa-IR-u-ca-persian", { timeZone: "Asia/Tehran", weekday: "long", year: "numeric", month: "long", day: "numeric" });
 const dayNameFmt = new Intl.DateTimeFormat("fa-IR-u-ca-persian", { timeZone: "Asia/Tehran", weekday: "long" });
@@ -2375,10 +2588,20 @@ async function loadWeather() {
         $("weather-temp").textContent = degrees(data.now.temp);
         $("weather-text").textContent = WEATHER_TEXT(data.now.code);
         $("weather-extra").textContent = `حس می‌شه ${degrees(data.now.feels)} · رطوبت ${nf.format(data.now.humidity)}٪ · باد ${nf.format(Math.round(data.now.wind))} کیلومتر بر ساعت`;
+        const air = data.air;
+        $("air-now").hidden = !air || air.now == null;
+        if (air && air.now != null) {
+            $("air-value").textContent = nf.format(Math.round(air.now));
+            $("air-text").textContent = `کیفیت هوا: ${AQI_TEXT(air.now)}`;
+            $("air-extra").textContent = air.pm25 == null ? "" : `ذرات PM2.5: ${nf.format(Math.round(air.pm25))} میکروگرم بر مترمکعب`;
+            $("air-now").dataset.level = aqiLevel(air.now);
+        }
         $("weather-days").replaceChildren(...data.days.slice(1).map((day) => {
             const li = el("li");
+            const aqi = el("span", "aqi-chip", day.aqi == null ? "" : `AQI ${nf.format(Math.round(day.aqi))}`);
+            if (day.aqi != null) aqi.dataset.level = aqiLevel(day.aqi);
             li.append(el("span", "", dayNameFmt.format(new Date(`${day.date}T12:00:00+03:30`))),
-                el("span", "", WEATHER_TEXT(day.code)), el("strong", "", `${degrees(day.max)} / ${degrees(day.min)}`));
+                el("span", "", WEATHER_TEXT(day.code)), aqi, el("strong", "", `${degrees(day.max)} / ${degrees(day.min)}`));
             return li;
         }));
         $("weather-note").textContent = data.fresh ? "" : "الان نتونستم داده‌ی تازه بگیرم؛ آخرین داده‌ی موجود رو می‌بینی.";
@@ -2400,6 +2623,152 @@ function openChannel() {
     channelTimers = [setInterval(tick, 1000), setInterval(loadWeather, 10 * 60 * 1000)];
 }
 $("channel-back").addEventListener("click", showHome);
+
+// ---------- channel: date and prayer times ----------
+
+const HIJRI_MONTHS = ["", "محرم", "صفر", "ربیع‌الاول", "ربیع‌الثانی", "جمادی‌الاول", "جمادی‌الثانی",
+    "رجب", "شعبان", "رمضان", "شوال", "ذی‌القعده", "ذی‌الحجه"];
+const PRAYER_LABELS = [["Imsak", "اذان امساک"], ["Fajr", "اذان صبح"], ["Sunrise", "طلوع آفتاب"], ["Dhuhr", "اذان ظهر"],
+    ["Sunset", "غروب آفتاب"], ["Maghrib", "اذان مغرب"], ["Midnight", "نیمه‌شب شرعی"]];
+const gregorianFmt = new Intl.DateTimeFormat("fa-IR-u-ca-gregory", { timeZone: "Asia/Tehran", year: "numeric", month: "long", day: "numeric" });
+const faTime = (text) => text.replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[d]);
+
+async function loadPrayer() {
+    try {
+        const data = await api(URLS.prayer);
+        const h = data.hijri;
+        $("date-hijri").textContent = `${nf.format(h.day)} ${HIJRI_MONTHS[h.month] || ""} ${new Intl.NumberFormat("fa-IR", { useGrouping: false }).format(h.year)}`;
+        $("prayer-times").replaceChildren(...PRAYER_LABELS.map(([key, label]) => {
+            const li = el("li");
+            const time = el("strong", "", faTime(data.times[key] || ""));
+            time.dir = "ltr";
+            li.append(el("span", "", label), time);
+            return li;
+        }));
+        $("prayer-note").textContent = data.fresh ? "" : "الان نتونستم داده‌ی تازه بگیرم؛ آخرین داده‌ی موجود رو می‌بینی.";
+    } catch {
+        $("prayer-note").textContent = "اوقات شرعی الان در دسترس نیست.";
+    }
+}
+
+function openPrayer() {
+    show("prayer");
+    const tick = () => {
+        const now = new Date();
+        $("prayer-clock").textContent = clockFmt.format(now);
+        $("date-jalali").textContent = clockDateFmt.format(now);
+        $("date-gregorian").textContent = gregorianFmt.format(now);
+    };
+    tick();
+    loadPrayer();
+    stopChannel();
+    channelTimers = [setInterval(tick, 1000)];
+}
+$("prayer-back").addEventListener("click", showHome);
+
+// ---------- channel: coin prices ----------
+
+const COIN_NAMES = { bitcoin: "بیت‌کوین", ethereum: "اتریوم", tether: "تتر", binancecoin: "بایننس کوین", solana: "سولانا",
+    ripple: "ریپل", "the-open-network": "تون‌کوین", dogecoin: "دوج‌کوین", tron: "ترون" };
+const usd = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 4 });
+let marketTimer = null;
+
+async function loadMarket() {
+    try {
+        const data = await api(URLS.market);
+        $("market-list").replaceChildren(...data.coins.map((coin) => {
+            const li = el("li");
+            const change = coin.change == null ? "" : `${coin.change > 0 ? "+" : ""}${nf.format(Math.round(coin.change * 10) / 10)}٪`;
+            const tag = el("span", `coin-change${coin.change > 0 ? " up" : coin.change < 0 ? " down" : ""}`, change);
+            tag.dir = "ltr";
+            li.append(el("span", "", COIN_NAMES[coin.id] || coin.id), tag, el("strong", "", `$${usd.format(coin.usd)}`));
+            return li;
+        }));
+        $("market-note").textContent = data.fresh ? "" : "الان نتونستم قیمت تازه بگیرم؛ آخرین قیمت موجود رو می‌بینی.";
+    } catch {
+        $("market-note").textContent = "قیمت‌ها الان در دسترس نیست.";
+    }
+}
+
+function openMarket() {
+    show("market");
+    loadMarket();
+    clearInterval(marketTimer);
+    marketTimer = setInterval(loadMarket, 2 * 60 * 1000);
+}
+$("market-back").addEventListener("click", () => { clearInterval(marketTimer); showHome(); });
+
+// ---------- channel: the escape rooms ----------
+
+const PERSON_COLORS = ["#3ad27c", "#5fb2ff", "#ffc23d", "#ff6f9a", "#b98cff", "#f39a5b"];
+let escapeData = null;
+let escapeFilter = "all";          // "all", "alone", or a person's index
+
+function escapeLink(room) {
+    return room.link || `https://www.google.com/search?q=${encodeURIComponent(`اتاق فرار ${room.name}`)}`;
+}
+
+function drawEscape() {
+    const data = escapeData;
+    const query = $("escape-search").value.trim();
+    const rooms = data.rooms.filter((room) => {
+        if (escapeFilter === "alone" ? !room.alone : escapeFilter !== "all" && !room.with.includes(escapeFilter)) return false;
+        return !query || room.name.includes(query) || room.tag.includes(query);
+    });
+    $("escape-list").replaceChildren(...rooms.map((room) => {
+        const item = el("li", `escape-room${room.record ? " record" : ""}`);
+        const number = el("span", "escape-n", nf.format(room.n));
+        const body = el("div", "escape-body");
+        const link = el("a", "escape-name", room.name);
+        link.href = escapeLink(room);
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        const tags = el("span", "escape-tags");
+        if (room.tag) tags.append(el("em", "", room.tag));
+        if (room.record) tags.append(el("em", "gold", "رکورد"));
+        if (room.star) tags.append(el("em", "gold", "محبوب"));
+        if (room.again) tags.append(el("em", "", "بار دوم"));
+        const who = el("span", "escape-who");
+        for (const index of room.with) {
+            const dot = el("i", "", data.people[index]);
+            dot.style.setProperty("--c", PERSON_COLORS[index % PERSON_COLORS.length]);
+            dot.title = data.people[index];
+            who.append(dot);
+        }
+        if (room.alone) who.append(el("em", "", "تنها"));
+        body.append(link, tags, who);
+        item.append(number, body);
+        return item;
+    }));
+    $("escape-note").textContent = rooms.length ? "" : "اتاقی پیدا نشد.";
+}
+
+function buildEscape() {
+    const data = escapeData;
+    const again = data.rooms.filter((r) => r.again).length;
+    $("escape-summary").textContent = `${data.me} ${nf.format(data.rooms.length)} اتاق رفته؛ ${nf.format(again)} تاشون رو دو بار.`;
+    const chips = [["all", "همه"], ...data.people.map((name, i) => [i, name]), ["alone", "تنها"]];
+    $("escape-chips").replaceChildren(...chips.map(([value, label]) => {
+        const button = el("button", `chip${value === escapeFilter ? " on" : ""}`, label);
+        button.type = "button";
+        button.setAttribute("aria-pressed", String(value === escapeFilter));
+        button.addEventListener("click", () => { escapeFilter = value; buildEscape(); });
+        return button;
+    }));
+    drawEscape();
+}
+
+async function openEscape() {
+    show("escape");
+    try {
+        escapeData ??= await api(URLS.escape);
+        buildEscape();
+    } catch {
+        $("escape-note").textContent = "لیست الان در دسترس نیست.";
+    }
+}
+$("escape-back").addEventListener("click", showHome);
+$("escape-search").addEventListener("input", () => { if (escapeData) drawEscape(); });
 
 // ---------- the site's owner: members and invites (not groups: every member makes their own) ----------
 

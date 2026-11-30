@@ -2019,7 +2019,7 @@ a.text-btn, a.setting-row { text-decoration: none; }
 .weather-now { display: grid; justify-items: center; gap: var(--s1); margin-bottom: var(--s4); text-align: center; }
 .weather-temp { font-size: 2.5rem; }
 .weather-days { list-style: none; margin: 0 0 var(--s3); padding: 0; display: grid; gap: var(--s2); }
-.weather-days li { display: grid; grid-template-columns: 1fr 1fr auto; gap: var(--s3); padding: var(--s3); border-radius: var(--r-md, 12px); background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.weather-days li { display: grid; grid-template-columns: 1fr 1fr auto auto; align-items: center; gap: var(--s3); padding: var(--s3); border-radius: var(--r-md, 12px); background: color-mix(in srgb, var(--ink) 5%, transparent); }
 
 /* Installed app on Android: some phones (Samsung's 3-button bar) draw the app under the system buttons
    without reporting a safe area, so the message box keeps a minimum gap above them. iPhones report
@@ -2034,3 +2034,87 @@ a.text-btn, a.setting-row { text-decoration: none; }
         .gate-body, .sheet-body { padding-bottom: max(var(--s6), env(safe-area-inset-bottom)); }
     }
 }
+
+/* ---------- bill ("دنگ") ---------- */
+.bill { display: grid; gap: var(--s2); min-width: min(280px, 74vw); }
+.bill-head { display: flex; align-items: center; gap: var(--s2); }
+.bill-total { margin: 0; font-size: var(--fs-sm); opacity: 0.9; }
+.bill-card {
+    display: flex; align-items: center; justify-content: space-between; gap: var(--s3);
+    min-height: 40px; padding: 0 var(--s3); font: inherit; letter-spacing: 0.06em; direction: ltr;
+    color: var(--ink); background: var(--card-2); border: 1px dashed var(--line); border-radius: var(--r-md); cursor: pointer;
+}
+.bill-list { display: grid; gap: var(--s1); margin: 0; padding: 0; list-style: none; }
+.bill-row {
+    display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: var(--s2);
+    min-height: 38px; padding: 0 var(--s3); color: var(--ink); background: var(--card-2);
+    border: 1px solid var(--line); border-radius: var(--r-md);
+}
+.bill-row.done { border-color: var(--firuzeh); background: var(--firuzeh-soft); }
+.bill-name { overflow-wrap: anywhere; }
+.bill-amount { font-weight: 700; font-size: var(--fs-sm); }
+.bill-state { font-size: var(--fs-xs); color: var(--ink-2); }
+.bill-pay {
+    min-height: 30px; padding: 0 var(--s3); font: inherit; font-size: var(--fs-xs); color: var(--ink);
+    background: transparent; border: 1px solid var(--line); border-radius: 999px; cursor: pointer;
+}
+.bill-pay.on { color: var(--on-firuzeh); background: var(--firuzeh); border-color: var(--firuzeh); }
+.msg.mine .bill-total { color: var(--out-sub); }
+
+.split-mode { display: flex; gap: var(--s1); padding: 3px; background: var(--card-2); border-radius: var(--r-md); }
+.split-btn {
+    flex: 1; min-height: 36px; font: inherit; color: var(--ink-2); background: transparent;
+    border: 0; border-radius: var(--r-sm, 8px); cursor: pointer;
+}
+.split-btn.on { color: var(--on-firuzeh); background: var(--firuzeh); font-weight: 700; }
+.bill-people { display: grid; gap: var(--s2); margin: 0; padding: 0; list-style: none; max-height: 40vh; overflow: auto; }
+.bill-pick { display: grid; grid-template-columns: auto 1fr 8.5rem; align-items: center; gap: var(--s2); }
+.bill-pick input[type="text"] { min-height: 38px; }
+.bill-pick input:disabled { opacity: 0.6; }
+.help.error { color: var(--danger, #c0392b); }
+
+/* ---------- channel: escape rooms ---------- */
+.escape-list { display: grid; gap: var(--s2); margin: 0; padding: 0; list-style: none; }
+.escape-room {
+    display: grid; grid-template-columns: 2.2rem 1fr; gap: var(--s3); align-items: start;
+    padding: var(--s3); background: var(--card-2); border: 1px solid var(--line); border-radius: var(--r-md);
+}
+.escape-room.record { border-color: var(--firuzeh); }
+.escape-n { font-weight: 700; color: var(--ink-3); font-size: var(--fs-sm); padding-top: 2px; }
+.escape-body { display: grid; gap: var(--s1); min-width: 0; }
+.escape-name { color: var(--ink); font-weight: 700; text-decoration: none; overflow-wrap: anywhere; }
+.escape-name:hover { text-decoration: underline; }
+.escape-tags, .escape-who { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1); }
+.escape-tags em, .escape-who em {
+    font-style: normal; font-size: var(--fs-xs); color: var(--ink-2); padding: 1px var(--s2);
+    border: 1px solid var(--line); border-radius: 999px;
+}
+.escape-tags em.gold { color: var(--on-firuzeh); background: var(--firuzeh); border-color: var(--firuzeh); }
+.escape-who i {
+    font-style: normal; font-size: var(--fs-xs); color: var(--ink); padding: 1px var(--s2);
+    border: 1px solid var(--line); border-inline-start: 4px solid var(--c); border-radius: 999px;
+}
+#escape-chips { display: flex; flex-wrap: wrap; gap: var(--s1); }
+#escape-chips .chip {
+    min-height: 32px; padding: 0 var(--s3); font: inherit; font-size: var(--fs-sm); color: var(--ink-2);
+    background: transparent; border: 1px solid var(--line); border-radius: 999px; cursor: pointer;
+}
+#escape-chips .chip.on { color: var(--on-firuzeh); background: var(--firuzeh); border-color: var(--firuzeh); }
+
+/* ---------- channels: air quality, coins ---------- */
+.air-now { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s2) var(--s3); margin: 0 0 var(--s3); padding: var(--s3); border-radius: var(--r-md, 12px); background: color-mix(in srgb, var(--aqi, var(--ink-3)) 18%, transparent); border-inline-start: 4px solid var(--aqi, var(--ink-3)); }
+.air-value { font-size: var(--fs-xl, 1.6rem); }
+.air-now[data-level="1"], .aqi-chip[data-level="1"] { --aqi: #3aa655; }
+.air-now[data-level="2"], .aqi-chip[data-level="2"] { --aqi: #d4b106; }
+.air-now[data-level="3"], .aqi-chip[data-level="3"] { --aqi: #e8830c; }
+.air-now[data-level="4"], .aqi-chip[data-level="4"] { --aqi: #d6403a; }
+.air-now[data-level="5"], .aqi-chip[data-level="5"] { --aqi: #9a3fb5; }
+.air-now[data-level="6"], .aqi-chip[data-level="6"] { --aqi: #7a1f2b; }
+.aqi-chip { font-size: var(--fs-xs); padding: 1px var(--s2); border-radius: 999px; border: 1px solid var(--aqi, transparent); }
+.aqi-chip:empty { display: none; }
+.market-list { list-style: none; margin: 0 0 var(--s3); padding: 0; display: grid; gap: var(--s2); }
+.market-list li { display: grid; grid-template-columns: 1fr auto; gap: var(--s3); padding: var(--s3); border-radius: var(--r-md, 12px); background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.market-list li { grid-template-columns: 1fr auto auto; align-items: center; }
+.coin-change { font-size: var(--fs-xs); color: var(--ink-3); }
+.coin-change.up { color: #3aa655; }
+.coin-change.down { color: #d6403a; }

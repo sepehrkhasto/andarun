@@ -854,3 +854,83 @@ class ChannelTests(RoomTestCase):
         from unittest import mock
         with mock.patch.object(self.channels, "_fetch", side_effect=OSError("blocked")):
             self.assertEqual(self.client.get(self.address).status_code, 503)
+
+
+class FreshStartTests(RoomTestCase):
+    def test_needs_yes(self):
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+        with self.assertRaises(CommandError):
+            call_command("fresh_start")
+
+    def test_keep_accounts_empties_chats_only(self):
+        from django.core.management import call_command
+        from django.contrib.auth import get_user_model
+        User = get_user_model()
+        User.objects.create_user("plain", password="x-long-password-1")
+        before = User.objects.count()
+        call_command("fresh_start", "--yes", "--keep-accounts", stdout=__import__("io").StringIO())
+        self.assertEqual(Room.objects.count(), 0)
+        self.assertEqual(User.objects.count(), before)
+
+    def test_full_reset_keeps_staff(self):
+        from django.core.management import call_command
+        from django.contrib.auth import get_user_model
+        User = get_user_model()
+        User.objects.create_user("plain2", password="x-long-password-1")
+        User.objects.create_user("boss", password="x-long-password-1", is_staff=True)
+        call_command("fresh_start", "--yes", stdout=__import__("io").StringIO())
+        self.assertFalse(User.objects.filter(username="plain2").exists())
+        self.assertTrue(User.objects.filter(username="boss").exists())
+
+
+class EscapeChannelTests(RoomTestCase):
+    def test_needs_login(self):
+        self.client.logout()
+        self.assertEqual(self.client.get(reverse("chat:api_channel_escape")).status_code, 401)
+
+    def test_list_for_a_member(self):
+        data = self.client.get(reverse("chat:api_channel_escape")).json()
+        self.assertEqual(len(data["rooms"]), 75)
+        self.assertEqual(len(data["people"]), 6)
+        for room in data["rooms"]:
+            self.assertTrue(all(0 <= i < 6 for i in room["with"]))
+
+
+class FeedChannelTests(RoomTestCase):
+    def setUp(self):
+        super().setUp()
+        from . import channels
+        self.channels = channels
+        channels._market.reset()
+
+    def test_need_login(self):
+        self.client.logout()
+        for name in ("api_channel_market",):
+            self.assertEqual(self.client.get(reverse(f"chat:{name}")).status_code, 401)
+
+    def test_market_is_cached_and_stale_when_down(self):
+        from unittest import mock
+        sample = {"coins": [{"id": "bitcoin", "usd": 90000.0, "change": 1.5}]}
+        address = reverse("chat:api_channel_market")
+        with mock.patch.object(self.channels, "_fetch_market", return_value=sample) as fetch:
+            self.client.get(address)
+            first = self.client.get(address).json()
+        self.assertEqual((fetch.call_count, first["fresh"], first["coins"][0]["id"]), (1, True, "bitcoin"))
+        self.channels._market.at = float("-inf")
+        with mock.patch.object(self.channels, "_fetch_market", side_effect=OSError("blocked")):
+            stale = self.client.get(address).json()
+        self.assertEqual((stale["ok"], stale["fresh"]), (True, False))
+
+    def test_weather_survives_air_failure(self):
+        from unittest import mock
+        weather = {"current": {"temperature_2m": 1, "apparent_temperature": 1, "relative_humidity_2m": 1, "wind_speed_10m": 1, "weather_code": 0},
+                   "daily": {"time": ["2026-11-30"], "temperature_2m_max": [2], "temperature_2m_min": [0], "weather_code": [0]}}
+        def fake(url):
+            if "air-quality" in url:
+                raise OSError("blocked")
+            return weather
+        with mock.patch.object(self.channels, "_get_json", side_effect=fake):
+            data = self.channels._fetch()
+        self.assertIsNone(data["air"])
+        self.assertIsNone(data["days"][0]["aqi"])

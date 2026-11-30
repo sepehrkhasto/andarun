@@ -26,6 +26,8 @@
      data-requests-url="{% url 'chat:api_requests' %}"
      data-groups-url="{% url 'chat:api_groups' %}"
      data-tehran-url="{% url 'chat:api_channel_tehran' %}"
+     data-escape-url="{% url 'chat:api_channel_escape' %}"
+     data-market-url="{% url 'chat:api_channel_market' %}"
      data-logout-url="{% url 'accounts:logout' %}"
      data-icon-url="{% static 'icons/icon-192.png' %}">
 
@@ -125,15 +127,62 @@
                 <div class="clock-box">
                     <time id="tehran-clock" class="clock" dir="ltr"></time>
                     <span id="tehran-date" class="help"></span>
+                    <span id="tehran-date-gregorian" class="help"></span>
                 </div>
                 <section id="weather-now" class="weather-now" hidden>
                     <strong id="weather-temp" class="weather-temp"></strong>
                     <span id="weather-text"></span>
                     <span id="weather-extra" class="help"></span>
                 </section>
+                <section id="air-now" class="air-now" hidden>
+                    <strong id="air-value" class="air-value"></strong>
+                    <span id="air-text"></span>
+                    <span id="air-extra" class="help"></span>
+                </section>
                 <ul id="weather-days" class="weather-days"></ul>
                 <p id="weather-note" class="help" role="status"></p>
-                <p class="help">داده از Open-Meteo می‌آد و سرور اندرون هر ۱۰ دقیقه یه بار می‌گیره؛ مرورگر تو به جای دیگه‌ای وصل نمی‌شه.</p>
+                <p class="help">داده‌ی هوا و کیفیت هوا از Open-Meteo می‌آد و سرور اندرون هر ۱۰ دقیقه یه بار می‌گیره؛ مرورگر تو به جای دیگه‌ای وصل نمی‌شه.</p>
+            </div>
+        </main>
+    </div>
+
+    <!-- a read-only channel: the escape rooms the friends have played -->
+    <div id="escape" class="gate" hidden>
+        <header class="topbar">
+            <button id="escape-back" type="button" class="btn quiet sm"><svg class="icon sm"><use href="#i-arrow-right"/></svg>گفتگوها</button>
+            <nav>
+                <button type="button" class="icon-btn" data-theme-toggle aria-label="تغییر تم" data-tip="تغییر تم">
+                    <svg class="icon when-dark"><use href="#i-sun"/></svg><svg class="icon when-light"><use href="#i-moon"/></svg>
+                </button>
+            </nav>
+        </header>
+        <main class="gate-body">
+            <div class="home-card channel-card">
+                <h1 class="home-title">اتاق‌فرارها</h1>
+                <p id="escape-summary" class="help"></p>
+                <div id="escape-chips" class="chips" role="group" aria-label="فیلتر بر اساس همراه"></div>
+                <input id="escape-search" class="input" type="search" placeholder="جستجوی اتاق" aria-label="جستجوی اتاق" dir="auto">
+                <ul id="escape-list" class="escape-list"></ul>
+                <p id="escape-note" class="help" role="status"></p>
+            </div>
+        </main>
+    </div>
+
+    <div id="market" class="gate" hidden>
+        <header class="topbar">
+            <button id="market-back" type="button" class="btn quiet sm"><svg class="icon sm"><use href="#i-arrow-right"/></svg>گفتگوها</button>
+            <nav>
+                <button type="button" class="icon-btn" data-theme-toggle aria-label="تغییر تم" data-tip="تغییر تم">
+                    <svg class="icon when-dark"><use href="#i-sun"/></svg><svg class="icon when-light"><use href="#i-moon"/></svg>
+                </button>
+            </nav>
+        </header>
+        <main class="gate-body">
+            <div class="home-card channel-card">
+                <h1 class="home-title">قیمت ارز دیجیتال</h1>
+                <ul id="market-list" class="market-list"></ul>
+                <p id="market-note" class="help" role="status"></p>
+                <p class="help">قیمت‌ها به دلار آمریکاست و از CoinGecko می‌آد؛ سرور اندرون هر ۲ دقیقه یه بار می‌گیره. قیمت دلار و طلا به تومان ازش در نمی‌آد.</p>
             </div>
         </main>
     </div>
@@ -244,6 +293,7 @@
                     <div class="compose-field">
                         <button id="emoji-toggle" type="button" class="icon-btn" aria-label="ایموجی" data-tip="ایموجی" aria-expanded="false"><svg class="icon"><use href="#i-smile"/></svg></button>
                         <button id="poll-open" type="button" class="icon-btn" aria-label="نظرسنجی" data-tip="نظرسنجی"><svg class="icon"><use href="#i-chart"/></svg></button>
+                        <button id="bill-open" type="button" class="icon-btn" aria-label="دنگ" data-tip="دنگ"><svg class="icon"><use href="#i-receipt"/></svg></button>
                         <textarea id="compose-text" rows="1" placeholder="پیام…  (با @ منشن کن)" aria-label="پیام" dir="auto" enterkeyhint="send"></textarea>
                     </div>
                     <button id="compose-send" type="submit" class="send" aria-label="ارسال" disabled><span class="plane"><svg class="icon"><use href="#i-send"/></svg></span></button>
@@ -265,6 +315,34 @@
                 <div class="modal-actions">
                     <button type="button" id="poll-cancel" class="btn quiet">انصراف</button>
                     <button type="submit" class="btn">ارسال نظرسنجی</button>
+                </div>
+            </form>
+        </dialog>
+
+        <dialog id="bill-dialog" class="modal" aria-labelledby="bill-title">
+            <form id="bill-form" class="modal-body" autocomplete="off">
+                <div class="modal-head"><h2 id="bill-title">دنگ</h2><button type="button" id="bill-cancel-x" class="icon-btn small" aria-label="بستن"><svg class="icon sm"><use href="#i-x"/></svg></button></div>
+                <div class="field">
+                    <label for="bill-name">عنوان (اختیاری)</label>
+                    <input id="bill-name" class="input" maxlength="60" dir="auto">
+                </div>
+                <div class="field">
+                    <label for="bill-total">مبلغ کل (تومان)</label>
+                    <input id="bill-total" class="input" inputmode="numeric" dir="ltr" required>
+                </div>
+                <div class="field">
+                    <label for="bill-card">شماره کارت برای واریز (اختیاری)</label>
+                    <input id="bill-card" class="input" inputmode="numeric" maxlength="19" dir="ltr" placeholder="۰۰۰۰ ۰۰۰۰ ۰۰۰۰ ۰۰۰۰">
+                </div>
+                <div class="split-mode" role="group" aria-label="روش تقسیم">
+                    <button type="button" id="bill-equal" class="split-btn on" aria-pressed="true">مساوی</button>
+                    <button type="button" id="bill-custom" class="split-btn" aria-pressed="false">سهم دلخواه</button>
+                </div>
+                <ul id="bill-people" class="bill-people"></ul>
+                <p id="bill-sum" class="help" role="status"></p>
+                <div class="modal-actions">
+                    <button type="button" id="bill-cancel" class="btn quiet">انصراف</button>
+                    <button type="submit" class="btn">ارسال</button>
                 </div>
             </form>
         </dialog>
