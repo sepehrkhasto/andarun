@@ -2605,9 +2605,13 @@ async function loadWeather() {
                 el("span", "", WEATHER_TEXT(day.code)), aqi, el("strong", "", `${degrees(day.max)} / ${degrees(day.min)}`));
             return li;
         }));
+        $("weather-days").hidden = false;
+        $("weather-source").hidden = false;
         $("weather-note").textContent = data.fresh ? "" : "الان نتونستم داده‌ی تازه بگیرم؛ آخرین داده‌ی موجود رو می‌بینی.";
     } catch {
-        $("weather-note").textContent = "داده‌ی آب‌وهوا الان در دسترس نیست.";
+        // no weather: the page is just the clock and the date
+        for (const id of ["weather-now", "air-now", "weather-days", "weather-source"]) $(id).hidden = true;
+        $("weather-note").textContent = "";
     }
 }
 

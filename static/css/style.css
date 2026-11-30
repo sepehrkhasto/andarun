@@ -2084,11 +2084,6 @@ a.text-btn, a.setting-row { text-decoration: none; }
 
 /* ---------- channel: escape rooms ---------- */
 .escape-list { display: grid; gap: var(--s2); margin: 0; padding: 0; list-style: none; }
-.escape-room {
-    display: grid; grid-template-columns: 2.2rem 1fr; gap: var(--s3); align-items: start;
-    padding: var(--s3); background: var(--card-2); border: 1px solid var(--line); border-radius: var(--r-md);
-}
-.escape-room.record { border-color: var(--firuzeh); }
 .escape-n { font-weight: 700; color: var(--ink-3); font-size: var(--fs-sm); padding-top: 2px; }
 .escape-body { display: grid; gap: var(--s1); min-width: 0; }
 .escape-name { color: var(--ink); font-weight: 700; text-decoration: none; overflow-wrap: anywhere; }
@@ -2103,12 +2098,6 @@ a.text-btn, a.setting-row { text-decoration: none; }
     font-style: normal; font-size: var(--fs-xs); color: var(--ink); padding: 1px var(--s2);
     border: 1px solid var(--line); border-inline-start: 4px solid var(--c); border-radius: 999px;
 }
-#escape-chips { display: flex; flex-wrap: wrap; gap: var(--s1); }
-#escape-chips .chip {
-    min-height: 32px; padding: 0 var(--s3); font: inherit; font-size: var(--fs-sm); color: var(--ink-2);
-    background: transparent; border: 1px solid var(--line); border-radius: 999px; cursor: pointer;
-}
-#escape-chips .chip.on { color: var(--on-firuzeh); background: var(--firuzeh); border-color: var(--firuzeh); }
 
 /* ---------- channels: air quality, coins ---------- */
 .air-now { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s2) var(--s3); margin: 0 0 var(--s3); padding: var(--s3); border-radius: var(--r-md, 12px); background: color-mix(in srgb, var(--aqi, var(--ink-3)) 18%, transparent); border-inline-start: 4px solid var(--aqi, var(--ink-3)); }
@@ -2121,12 +2110,6 @@ a.text-btn, a.setting-row { text-decoration: none; }
 .air-now[data-level="6"], .aqi-chip[data-level="6"] { --aqi: #7a1f2b; }
 .aqi-chip { font-size: var(--fs-xs); padding: 1px var(--s2); border-radius: 999px; border: 1px solid var(--aqi, transparent); }
 .aqi-chip:empty { display: none; }
-.market-list { list-style: none; margin: 0 0 var(--s3); padding: 0; display: grid; gap: var(--s2); }
-.market-list li { display: grid; grid-template-columns: 1fr auto; gap: var(--s3); padding: var(--s3); border-radius: var(--r-md, 12px); background: color-mix(in srgb, var(--ink) 5%, transparent); }
-.market-list li { grid-template-columns: 1fr auto auto; align-items: center; }
-.coin-change { font-size: var(--fs-xs); color: var(--ink-3); }
-.coin-change.up { color: #3aa655; }
-.coin-change.down { color: #d6403a; }
 
 
 /* =====================================================================
@@ -2287,3 +2270,150 @@ a.text-btn, a.setting-row { text-decoration: none; }
     .skeleton::after, .gear-btn:hover .icon, .gear-btn:focus-visible .icon { animation: none; }
     .trash-btn, .trash-btn span, .swatch, .swatch::after, .weather-now::before, .dock-link, .dock-link::before, .dock-link span, .lock-btn .icon, .lock-btn .bling { transition: none; }
 }
+
+
+/* =====================================================================
+   Escape rooms, clock card and more (Uiverse.io, colours from the tokens)
+
+   From Uiverse.io by akshat-patel28 - https://uiverse.io/akshat-patel28/light-otter-66
+   MIT License, Copyright (c) akshat-patel28 (Akshat Patel)
+   From Uiverse.io by vinodjangid07 - https://uiverse.io/vinodjangid07/fresh-tiger-82
+   MIT License, Copyright (c) vinodjangid07 (Vinod Jangid)
+   From Uiverse.io by krlozCJ - https://uiverse.io/krlozCJ/splendid-starfish-73
+   MIT License, Copyright (c) krlozCJ (Carlos Juárez)
+   From Uiverse.io by gharsh11032000 - https://uiverse.io/gharsh11032000/cuddly-squid-93
+   MIT License, Copyright (c) gharsh11032000 (Harsh Gupta)
+   From Uiverse.io by 3bdel3ziz-T - https://uiverse.io/3bdel3ziz-T/gentle-vampirebat-46
+   MIT License, Copyright (c) 3bdel3ziz-T (3bdel3zizT)
+   ===================================================================== */
+
+/* ---------- clock card ---------- */
+.clock-box {
+    position: relative; overflow: hidden; justify-items: start; gap: 0; padding: var(--s4) var(--s4);
+    color: #fff; background: linear-gradient(to right, #141e30, #243b55); border-radius: 15px; cursor: default;
+    box-shadow: 5px 10px 40px rgba(0, 0, 0, 0.35); transition: box-shadow 300ms var(--ease-out);
+}
+.clock-box:hover { box-shadow: 5px 10px 50px rgba(0, 0, 0, 0.6); }
+.clock-box .clock { font-size: 3.1rem; line-height: 1.1; }
+.clock-box .help { color: rgba(255, 255, 255, 0.82); font-size: var(--fs-sm); }
+.clock-box .moon { position: absolute; inset-inline-end: 15px; top: 15px; width: 20px; height: 20px; fill: currentColor; stroke: none; transition: transform 300ms var(--ease-out); }
+.clock-box:hover .moon { transform: scale(1.15); }
+
+/* ---------- notification button ---------- */
+.notif-btn {
+    position: relative; display: flex; align-items: center; justify-content: flex-start; gap: 10px;
+    min-width: 200px; height: 40px; padding: 0 15px; font: inherit; font-size: var(--fs-sm); cursor: pointer;
+    color: var(--ink); background: var(--card-2); border: 1px solid var(--line); border-radius: 10px;
+    transition: background-color 200ms var(--ease-out), transform 200ms var(--ease-out);
+}
+.notif-btn:hover { background: var(--line); }
+.notif-btn:active { transform: translate(1px, 1px); }
+.notif-btn:focus-visible { outline: 2px solid var(--firuzeh); outline-offset: 2px; }
+.notif-btn .bell { flex: none; color: var(--firuzeh); fill: var(--firuzeh); stroke: var(--firuzeh); }
+.notif-btn .arrow { position: absolute; inset-inline-end: 0; display: flex; align-items: center; justify-content: center; width: 30px; height: 100%; font-size: 18px; }
+:root[dir="rtl"] .notif-btn .arrow, [dir="rtl"] .notif-btn .arrow { transform: scaleX(-1); }
+.notif-btn:hover .arrow { animation: notif-slide 600ms ease-out both; }
+@keyframes notif-slide { from { translate: 10px 0; opacity: 0; } to { translate: 0 0; opacity: 1; } }
+
+/* ---------- "not allowed" note at the foot of a read-only channel ---------- */
+.deny-btn {
+    position: relative; display: flex; align-items: center; justify-content: center; gap: 5px; margin: var(--s3) auto 0;
+    padding: 8px 18px; font: inherit; font-size: var(--fs-sm); font-weight: 600; color: var(--ink-2);
+    background: var(--card-2); border: 1px solid var(--line); border-radius: 50px; cursor: not-allowed; overflow: hidden;
+}
+.deny-btn span { position: relative; z-index: 2; display: flex; align-items: center; transition: color 300ms var(--ease-out); }
+.deny-btn::before { content: ""; position: absolute; inset: 0; translate: 0 105%; background: var(--danger); transition: translate 300ms var(--ease-out); }
+.deny-btn svg { width: 24px; height: 24px; fill: var(--danger); transition: fill 300ms var(--ease-out); }
+.deny-btn:hover { animation: deny-shake 200ms linear 1; }
+.deny-btn:hover::before { translate: 0 0; }
+.deny-btn:hover span { color: #fff; }
+.deny-btn:hover svg { fill: #fff; }
+@keyframes deny-shake { 33% { rotate: 6deg; } 66% { rotate: -6deg; } 100% { rotate: 6deg; } }
+
+/* ---------- escape rooms ---------- */
+.escape-stats { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
+.escape-stat {
+    display: grid; justify-items: center; gap: 2px; padding: var(--s3); background: var(--firuzeh-soft);
+    border: 1px solid var(--line); border-radius: var(--r-md);
+}
+.escape-stat strong { font-size: 1.8rem; line-height: 1.1; color: var(--firuzeh); }
+.escape-stat span { font-size: var(--fs-xs); color: var(--ink-2); }
+.escape-bar { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s3); }
+
+.escape-list { gap: var(--s3); }
+.escape-room {
+    position: relative; display: grid; grid-template-columns: 2.4rem 1fr; gap: var(--s3); align-items: center;
+    padding: var(--s3) var(--s4); background: var(--card-2); border: 1px solid var(--line); border-radius: var(--r-lg);
+    transition: transform 200ms var(--ease-out), box-shadow 200ms var(--ease-out), border-color 200ms var(--ease-out);
+    animation: escape-in 360ms var(--ease-out) both; animation-delay: calc(var(--i, 0) * 35ms);
+}
+.escape-room:hover { transform: translateY(-2px); box-shadow: var(--shadow-pop); border-color: var(--firuzeh); }
+.escape-room.record { background: linear-gradient(135deg, var(--firuzeh-soft), var(--card-2) 60%); border-color: var(--firuzeh); }
+.escape-n {
+    display: grid; place-items: center; width: 2.4rem; height: 2.4rem; padding: 0; border-radius: 50%;
+    color: var(--firuzeh); background: var(--firuzeh-soft); font-weight: 800;
+}
+.escape-room.record .escape-n { color: var(--on-firuzeh); background: var(--firuzeh); }
+@keyframes escape-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+/* the companion filter: a drop-down that opens on hover or focus */
+.select { position: relative; width: 150px; flex: none; z-index: 20; cursor: pointer; color: var(--ink); outline: none; }
+.select .selected {
+    display: flex; align-items: center; justify-content: space-between; height: 40px; padding: 5px var(--s3);
+    font-size: var(--fs-sm); background: var(--card-2); border: 1px solid var(--line); border-radius: 12px; position: relative; z-index: 2;
+}
+.select .arrow { width: 25px; height: 10px; fill: currentColor; transform: rotate(-90deg); transition: transform 300ms var(--ease-out); }
+.select .options {
+    position: absolute; inset-inline: 0; top: 100%; display: flex; flex-direction: column; margin-top: 3px; padding: 5px;
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-pop);
+    opacity: 0; visibility: hidden; transform: translateY(-10px); transition: opacity 300ms var(--ease-out), transform 300ms var(--ease-out), visibility 300ms;
+}
+.select:hover .options, .select:focus-within .options { opacity: 1; visibility: visible; transform: none; }
+.select:hover .arrow, .select:focus-within .arrow { transform: rotate(0deg); }
+.select .option { display: block; padding: 6px var(--s2); font-size: var(--fs-sm); border-radius: 8px; transition: background-color 300ms var(--ease-out); cursor: pointer; }
+.select .option::before { content: attr(data-txt); }
+.select .option:hover { background: var(--firuzeh-soft); }
+.select .options input[type="radio"] { display: none; }
+.select .options input[type="radio"]:checked + label { display: none; }
+.select:focus-visible .selected { outline: 2px solid var(--firuzeh); outline-offset: 2px; }
+
+/* the search: a round button that opens into a field */
+.srch { position: relative; --size-button: 40px; direction: ltr; flex: none; }
+.srch-input {
+    width: var(--size-button); height: var(--size-button); padding: 0 0 0 var(--size-button); font: inherit; font-size: 15px;
+    color: var(--ink); background: var(--card-2); border: 0; outline: none; border-radius: 50px; cursor: pointer;
+    box-shadow: 1.5px 1.5px 3px rgba(0, 0, 0, 0.18), -1.5px -1.5px 3px rgba(255, 255, 255, 0.55), inset 0 0 0 transparent;
+    transition: all 300ms ease;
+}
+:root[data-theme="dark"] .srch-input { box-shadow: 1.5px 1.5px 3px #0e0e0e, -1.5px -1.5px 3px rgba(95, 94, 94, 0.25); }
+.srch-input:focus, .srch-input:not(:invalid) {
+    width: min(200px, 52vw); cursor: text; padding-inline-end: var(--s3);
+    box-shadow: inset 1.5px 1.5px 3px rgba(0, 0, 0, 0.2), inset -1.5px -1.5px 3px rgba(255, 255, 255, 0.55);
+}
+:root[data-theme="dark"] .srch-input:focus, :root[data-theme="dark"] .srch-input:not(:invalid) { box-shadow: inset 1.5px 1.5px 3px #0e0e0e, inset -1.5px -1.5px 3px #5f5e5e; }
+.srch-input:focus-visible { outline: 2px solid var(--firuzeh); outline-offset: 2px; }
+.srch-icon { position: absolute; top: 0; left: 0; width: var(--size-button); height: var(--size-button); padding: 9px; color: var(--ink-2); pointer-events: none; }
+.srch-icon svg { width: 100%; height: 100%; }
+
+@media (prefers-reduced-motion: reduce) {
+    .escape-room, .deny-btn:hover, .notif-btn:hover .arrow { animation: none; }
+    .escape-room, .select .options, .select .arrow, .srch-input, .clock-box, .clock-box .moon, .deny-btn::before { transition: none; }
+}
+
+/* ---------- escape rooms, second pass: overlapping avatars, count, "show more" (patterns after shadcn/ui's Avatar group) ---------- */
+.escape-count { margin: 0; font-size: var(--fs-xs); color: var(--ink-3); }
+.escape-who { gap: var(--s2); }
+.avatar-group { display: inline-flex; }
+.avatar-group .avatar {
+    display: grid; place-items: center; width: 26px; height: 26px;
+    font-style: normal; font-size: 11px; font-weight: 700; color: #14110f; background: var(--c);
+    border: 2px solid var(--card-2); border-radius: 50%; transition: transform 160ms var(--ease-spring);
+}
+.avatar-group .avatar + .avatar { margin-inline-start: -8px; }
+.escape-room:hover .avatar-group .avatar { transform: translateY(-2px); }
+.escape-names { font-size: var(--fs-xs); color: var(--ink-2); }
+.escape-more { display: grid; justify-items: center; }
+@media (prefers-reduced-motion: reduce) { .avatar-group .avatar { transition: none; } .escape-room:hover .avatar-group .avatar { transform: none; } }
+
+/* empty result (after shadcn/ui's Empty): a dashed card instead of a bare line */
+#escape-note:not(:empty) { padding: var(--s5) var(--s4); text-align: center; border: 1px dashed var(--line); border-radius: var(--r-lg); }
