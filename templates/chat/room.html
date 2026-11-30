@@ -57,7 +57,7 @@
                 <button type="button" class="icon-btn" data-theme-toggle aria-label="تغییر تم" data-tip="تغییر تم">
                     <svg class="icon when-dark"><use href="#i-sun"/></svg><svg class="icon when-light"><use href="#i-moon"/></svg>
                 </button>
-                <button id="open-settings-home" type="button" class="icon-btn" aria-label="تنظیمات" data-tip="تنظیمات" aria-haspopup="dialog" aria-controls="user-sheet"><svg class="icon"><use href="#i-settings"/></svg></button>
+                <button id="open-settings-home" type="button" class="gear-btn" aria-label="تنظیمات" aria-haspopup="dialog" aria-controls="user-sheet"><svg class="icon sm"><use href="#i-settings"/></svg><span>تنظیمات</span></button>
                 <form method="post" action="{% url 'accounts:logout' %}">{% csrf_token %}<button type="submit" class="btn quiet sm">خروج</button></form>
             </nav>
         </header>
@@ -75,6 +75,12 @@
                 <div id="home-tools" class="home-tools"></div>
             </div>
         </main>
+        <nav class="dock" aria-label="بخش‌ها">
+            <button type="button" class="dock-link on" data-dock-nth="0"><svg class="icon"><use href="#i-door-open"/></svg><span>کانال‌ها</span></button>
+            <button type="button" class="dock-link" data-dock-nth="3"><svg class="icon"><use href="#i-message-circle"/></svg><span>گفتگوها</span></button>
+            <button type="button" class="dock-link" data-dock-click="open-people"><svg class="icon"><use href="#i-users"/></svg><span>افراد</span></button>
+            <button type="button" class="dock-link" data-dock-click="open-settings-home"><svg class="icon"><use href="#i-settings"/></svg><span>تنظیمات</span></button>
+        </nav>
     </div>
 
     <!-- gate: shown before a room opens -->
@@ -133,6 +139,10 @@
                     <strong id="weather-temp" class="weather-temp"></strong>
                     <span id="weather-text"></span>
                     <span id="weather-extra" class="help"></span>
+                    <div class="weather-range">
+                        <div><b>کمینه</b><span id="weather-min"></span></div>
+                        <div><b>بیشینه</b><span id="weather-max"></span></div>
+                    </div>
                 </section>
                 <section id="air-now" class="air-now" hidden>
                     <strong id="air-value" class="air-value"></strong>
@@ -221,7 +231,7 @@
                     <span id="me-avatar" class="avatar"></span>
                     <span class="me"><strong id="me-name"></strong><span class="help">تنظیمات</span></span>
                 </button>
-                <button id="lock-button" type="button" class="icon-btn" aria-label="قفل کردن همه‌ی چت‌روم‌ها" data-tip="قفل کن"><svg class="icon"><use href="#i-lock"/></svg></button>
+                <button id="lock-button" type="button" class="icon-btn lock-btn" aria-label="قفل کردن همه‌ی چت‌روم‌ها" data-tip="قفل کن"><svg class="icon lock-open"><use href="#i-lock-open"/></svg><svg class="icon lock-shut"><use href="#i-lock"/></svg><svg class="bling" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5l2-2M22 10h2M20 15l2 2"/></svg></button>
                 <form method="post" action="{% url 'accounts:logout' %}">{% csrf_token %}<button type="submit" class="exit-btn" aria-label="خروج"><span class="exit-ico"><svg class="icon flip"><use href="#i-log-out"/></svg></span><span class="exit-label">خروج</span></button></form>
             </div>
         </aside>
@@ -438,10 +448,19 @@
                 <div class="room-card">
                     <div class="field">
                         <label for="color-hex">رنگ پروفایل (کد hex)</label>
+                        <div class="swatches" role="group" aria-label="رنگ‌های آماده"><button type="button" class="swatch" data-color="#e11d48" aria-label="#e11d48"></button><button type="button" class="swatch" data-color="#f472b6" aria-label="#f472b6"></button><button type="button" class="swatch" data-color="#fb923c" aria-label="#fb923c"></button><button type="button" class="swatch" data-color="#facc15" aria-label="#facc15"></button><button type="button" class="swatch" data-color="#84cc16" aria-label="#84cc16"></button><button type="button" class="swatch" data-color="#10b981" aria-label="#10b981"></button><button type="button" class="swatch" data-color="#0ea5e9" aria-label="#0ea5e9"></button><button type="button" class="swatch" data-color="#3b82f6" aria-label="#3b82f6"></button><button type="button" class="swatch" data-color="#8b5cf6" aria-label="#8b5cf6"></button><button type="button" class="swatch" data-color="#a78bfa" aria-label="#a78bfa"></button></div>
                         <div class="color-row">
                             <input id="color-picker" type="color" class="color-picker" aria-label="انتخاب رنگ">
                             <input id="color-hex" class="input" dir="ltr" maxlength="7" placeholder="#0a6e7d" spellcheck="false" autocomplete="off">
                             <button id="color-save" type="button" class="btn quiet sm">ذخیره</button>
+                        </div>
+                    </div>
+                    <div class="field">
+                        <span class="label">پس‌زمینه</span>
+                        <div class="bg-choice" role="group" aria-label="پس‌زمینه">
+                            <button type="button" class="bg-btn" data-bg-set="lattice" aria-pressed="false">خاتم</button>
+                            <button type="button" class="bg-btn" data-bg-set="grid" aria-pressed="false">شبکه</button>
+                            <button type="button" class="bg-btn" data-bg-set="plain" aria-pressed="false">ساده</button>
                         </div>
                     </div>
                     <div class="field">
@@ -546,7 +565,7 @@
                                 <label for="delete-room-confirm">نام گروه رو بنویس</label>
                                 <div class="color-row">
                                     <input id="delete-room-confirm" class="input" autocomplete="off">
-                                    <button id="delete-room-btn" type="button" class="btn danger sm">حذف</button>
+                                    <button id="delete-room-btn" type="button" class="trash-btn"><svg class="icon sm"><use href="#i-trash"/></svg><span>حذف</span></button>
                                 </div>
                                 <p class="help">همه‌ی پیام‌های گروه برای همیشه پاک می‌شن.</p>
                             </div>

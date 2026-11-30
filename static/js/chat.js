@@ -2587,6 +2587,9 @@ async function loadWeather() {
         $("weather-now").hidden = false;
         $("weather-temp").textContent = degrees(data.now.temp);
         $("weather-text").textContent = WEATHER_TEXT(data.now.code);
+        const today = data.days[0];
+        $("weather-min").textContent = today ? degrees(today.min) : "";
+        $("weather-max").textContent = today ? degrees(today.max) : "";
         $("weather-extra").textContent = `حس می‌شه ${degrees(data.now.feels)} · رطوبت ${nf.format(data.now.humidity)}٪ · باد ${nf.format(Math.round(data.now.wind))} کیلومتر بر ساعت`;
         const air = data.air;
         $("air-now").hidden = !air || air.now == null;
@@ -3018,6 +3021,24 @@ $("leave-btn").addEventListener("click", async () => {
         toast(error.message || "خطا", "error");
     }
 });
+
+// bottom bar of the list: jump to a part of the list, or open what the matching button opens
+for (const link of document.querySelectorAll(".dock-link")) {
+    link.addEventListener("click", () => {
+        if (link.dataset.dockClick) { $(link.dataset.dockClick).click(); return; }
+        const rows = $("room-list").children;
+        const target = rows[Math.min(Number(link.dataset.dockNth), rows.length - 1)];
+        if (target) target.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+        for (const other of document.querySelectorAll(".dock-link[data-dock-nth]")) other.classList.toggle("on", other === link);
+    });
+}
+
+for (const swatch of document.querySelectorAll(".swatch")) {
+    swatch.addEventListener("click", () => {
+        colorHex.value = swatch.dataset.color;
+        colorPicker.value = swatch.dataset.color;
+    });
+}
 
 $("delete-room-btn").addEventListener("click", async () => {
     const current = state;

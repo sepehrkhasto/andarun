@@ -926,7 +926,7 @@ class FeedChannelTests(RoomTestCase):
         from unittest import mock
         weather = {"current": {"temperature_2m": 1, "apparent_temperature": 1, "relative_humidity_2m": 1, "wind_speed_10m": 1, "weather_code": 0},
                    "daily": {"time": ["2026-11-30"], "temperature_2m_max": [2], "temperature_2m_min": [0], "weather_code": [0]}}
-        def fake(url):
+        def fake(url, timeout=None):
             if "air-quality" in url:
                 raise OSError("blocked")
             return weather

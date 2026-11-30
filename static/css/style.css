@@ -490,9 +490,10 @@ body.app-page #app { height: 100%; }
     display: grid;
     grid-template-rows: auto 1fr;
     height: 100%;
-    background:
-        var(--lattice) center / 64px 64px,
-        var(--bg);
+    background-color: var(--bg);
+    background-image: var(--pattern);
+    background-size: var(--pattern-size) var(--pattern-size);
+    background-position: center;
 }
 .gate-body {
     display: grid;
@@ -500,6 +501,11 @@ body.app-page #app { height: 100%; }
     justify-items: center;
     padding: var(--s4);
     padding-bottom: max(var(--s7), env(safe-area-inset-bottom));
+    min-height: 0;                      /* the row may shrink, so a long page scrolls inside it */
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    align-content: safe center;         /* centred when short, starts at the top when long */
 }
 .gate-card {
     width: min(100%, 420px);
@@ -705,7 +711,10 @@ body.app-page #app { height: 100%; }
     position: relative;
     flex: 1;
     min-height: 0;
-    background: var(--lattice) center / 64px 64px, var(--bg);
+    background-color: var(--bg);
+    background-image: var(--pattern);
+    background-size: var(--pattern-size) var(--pattern-size);
+    background-position: center;
 }
 .messages {
     height: 100%;
@@ -858,7 +867,7 @@ body.app-page #app { height: 100%; }
 .empty strong { color: var(--ink); font-size: var(--fs-lg); }
 
 .skeletons { display: grid; gap: var(--s4); margin-top: auto; padding: var(--s3) 0; }
-.skeleton { background: var(--line); border-radius: var(--r-md); animation: pulse 2s ease-in-out infinite; }
+.skeleton { position: relative; overflow: hidden; background: var(--line); border-radius: var(--r-md); }
 .sk-msg { display: flex; align-items: flex-end; gap: var(--s2); width: min(78%, 360px); justify-self: end; }
 .sk-msg.mine { justify-self: start; }
 .sk-avatar { flex: none; width: 32px; height: 32px; border-radius: 50%; }
@@ -1735,7 +1744,7 @@ body.app-page #app { height: 100%; }
 .react-picker button:active { transform: scale(0.85); }
 @media (hover: hover) {
     .chip:hover { transform: translateY(-1px) scale(1.06); }
-    .react-picker button:hover { transform: scale(1.28); }
+    .react-picker button:hover { transform: translateY(-6px) scale(1.28); }
 }
 
 /* members and menu rows: a bar on the edge shows which row is under the pointer or focus */
@@ -2118,3 +2127,163 @@ a.text-btn, a.setting-row { text-decoration: none; }
 .coin-change { font-size: var(--fs-xs); color: var(--ink-3); }
 .coin-change.up { color: #3aa655; }
 .coin-change.down { color: #d6403a; }
+
+
+/* =====================================================================
+   Pieces adapted from Uiverse.io (colours come from the tokens above)
+
+   Backgrounds, weather, delete and logout buttons, colour swatches:
+   From Uiverse.io by adamgiebl (grid background, send button)
+   From Uiverse.io by vinodjangid07 (weather card, delete button, logout button)
+   From Uiverse.io by Praashoo7 (weather card with the air-quality band)
+   From Uiverse.io by Cobp (colour swatches)
+   From Uiverse.io by Admin12121 - https://uiverse.io/Admin12121/soft-falcon-79 (bottom bar)
+   MIT License, Copyright (c) Admin12121 (Admin12121)
+   From Uiverse.io by mobinkakei - https://uiverse.io/mobinkakei/strange-frog-14 (lock)
+   MIT License, Copyright (c) mobinkakei (Mobeen)
+   From Uiverse.io by Mayurwaghgpr - https://uiverse.io/Mayurwaghgpr/foolish-liger-76 (reaction picker)
+   MIT License, Copyright (c) Mayurwaghgpr (mayur wagh)
+   From Uiverse.io by Nawsome - https://uiverse.io/Nawsome/light-husky-91 (loading skeleton)
+   MIT License, Copyright (c) Nawsome
+   From Uiverse.io by andrew-demchenk0 - https://uiverse.io/andrew-demchenk0/odd-squid-52 (settings button)
+   MIT License, Copyright (c) andrew-demchenk0 (A)
+   ===================================================================== */
+
+/* ---------- background: lattice (default), grid, plain ---------- */
+:root { --pattern: var(--lattice); --pattern-size: 64px; }
+:root[data-bg="grid"] {
+    --grid-line: color-mix(in srgb, var(--ink) 10%, transparent);
+    --pattern:
+        linear-gradient(0deg, transparent 24%, var(--grid-line) 25%, var(--grid-line) 26%, transparent 27%, transparent 74%, var(--grid-line) 75%, var(--grid-line) 76%, transparent 77%, transparent),
+        linear-gradient(90deg, transparent 24%, var(--grid-line) 25%, var(--grid-line) 26%, transparent 27%, transparent 74%, var(--grid-line) 75%, var(--grid-line) 76%, transparent 77%, transparent);
+    --pattern-size: 55px;
+}
+:root[data-bg="plain"] { --pattern: none; }
+
+.bg-choice { display: flex; gap: var(--s1); padding: 3px; background: var(--card-2); border-radius: var(--r-md); }
+.bg-btn { flex: 1; min-height: 36px; font: inherit; color: var(--ink-2); background: transparent; border: 0; border-radius: var(--r-sm); cursor: pointer; }
+.bg-btn[aria-pressed="true"] { color: var(--on-firuzeh); background: var(--firuzeh); font-weight: 700; }
+
+/* ---------- loading skeleton: a light sweep across the grey shapes ---------- */
+.skeleton::after {
+    content: ""; position: absolute; inset: 0;
+    background: linear-gradient(110deg, transparent 0%, transparent 40%, color-mix(in srgb, var(--card) 55%, transparent) 50%, transparent 60%, transparent 100%);
+    animation: sk-sweep 1.2s linear infinite;
+}
+@keyframes sk-sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+
+/* ---------- settings button: the gear turns while the pointer is on it ---------- */
+.gear-btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: var(--s2);
+    height: 36px; padding: 0 var(--s3); font: inherit; font-size: var(--fs-sm); letter-spacing: 0.02em;
+    color: var(--firuzeh); background: var(--firuzeh-soft); border: 0; border-radius: 20px; cursor: pointer;
+    transition: background-color 140ms var(--ease-out);
+}
+.gear-btn:hover { background: color-mix(in srgb, var(--firuzeh) 22%, var(--firuzeh-soft)); }
+.gear-btn:focus-visible { outline: 2px solid var(--firuzeh); outline-offset: 2px; }
+.gear-btn:hover .icon, .gear-btn:focus-visible .icon { animation: gear-spin 2s linear infinite; }
+@keyframes gear-spin { to { transform: rotate(360deg); } }
+@media (max-width: 420px) { .gear-btn { width: 40px; padding: 0; } .gear-btn span { display: none; } }
+
+/* ---------- delete button: a round bin that opens into a pill ---------- */
+.trash-btn {
+    display: inline-flex; align-items: center; justify-content: center; flex: none;
+    width: 44px; height: 44px; padding: 0; font: inherit; font-size: var(--fs-sm); font-weight: 600;
+    color: #fff; background: var(--danger); border: 0; border-radius: 50%; cursor: pointer; overflow: hidden;
+    transition: width 300ms var(--ease-out), border-radius 300ms var(--ease-out), gap 300ms var(--ease-out), transform 140ms var(--ease-out);
+}
+:root[data-theme="dark"] .trash-btn { color: #1d0808; }
+.trash-btn .icon { flex: none; }
+.trash-btn span { max-width: 0; opacity: 0; white-space: nowrap; transition: max-width 300ms var(--ease-out), opacity 200ms var(--ease-out); }
+.trash-btn:hover, .trash-btn:focus-visible { width: 108px; border-radius: 40px; gap: var(--s2); }
+.trash-btn:hover span, .trash-btn:focus-visible span { max-width: 60px; opacity: 1; }
+.trash-btn:active { transform: translate(1px, 1px); }
+.trash-btn:focus-visible { outline: 2px solid var(--danger); outline-offset: 2px; }
+@media (hover: none) {
+    .trash-btn { width: auto; padding: 0 var(--s4); gap: var(--s2); border-radius: 40px; }
+    .trash-btn span { max-width: none; opacity: 1; }
+}
+
+/* ---------- lock button: the padlock shuts and sparkles on hover ---------- */
+.lock-btn { position: relative; }
+.lock-btn .icon { position: absolute; inset: 0; margin: auto; transition: opacity 160ms var(--ease-out), transform 200ms var(--ease-spring); }
+.lock-btn .lock-shut { opacity: 0; transform: translateY(1px) scale(0.9); }
+.lock-btn .bling { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: var(--firuzeh); stroke-width: 1.6; stroke-linecap: round; stroke-dasharray: 3; stroke-dashoffset: 15; transition: stroke-dashoffset 300ms var(--ease-out) 150ms; pointer-events: none; }
+.lock-btn:hover .lock-open, .lock-btn:focus-visible .lock-open { opacity: 0; }
+.lock-btn:hover .lock-shut, .lock-btn:focus-visible .lock-shut { opacity: 1; transform: none; color: var(--firuzeh); }
+.lock-btn:hover .bling, .lock-btn:focus-visible .bling { stroke-dashoffset: 9; }
+
+/* ---------- colour swatches: neighbours of the hovered one swell a little ---------- */
+.swatches { display: flex; justify-content: space-between; margin-bottom: var(--s3); padding-block: var(--s3) var(--s2); }
+.swatch {
+    position: relative; flex: none; width: 26px; height: 32px; padding: 0; border: 0; background: none; cursor: pointer;
+    transition: transform 500ms cubic-bezier(0.175, 0.885, 0.32, 1.1);
+}
+.swatch::after {
+    content: ""; position: absolute; inset: 0; width: 100%; height: 26px; background: var(--c); border-radius: 6px;
+    transition: transform 500ms cubic-bezier(0.175, 0.885, 0.32, 1.1);
+}
+.swatch::before {
+    content: attr(data-color); position: absolute; inset-inline-start: 50%; bottom: 40px; transform: translateX(-50%);
+    padding: 1px 4px; font-size: 9px; line-height: 12px; direction: ltr; color: var(--on-firuzeh); background: var(--ink);
+    border-radius: 6px; pointer-events: none; opacity: 0; visibility: hidden; transition: opacity 300ms var(--ease-out);
+}
+.swatch:hover, .swatch:focus-visible { transform: scale(1.5); z-index: 5; }
+.swatch:hover::before, .swatch:focus-visible::before { opacity: 1; visibility: visible; }
+.swatch:active::after { transform: scale(0.9); }
+.swatch:hover + .swatch, .swatch:has(+ .swatch:hover) { transform: scale(1.25); z-index: 4; }
+.swatch:focus-visible { outline: 2px solid var(--firuzeh); outline-offset: 3px; }
+.swatch:nth-child(1)::after { --c: #e11d48; } .swatch:nth-child(2)::after { --c: #f472b6; }
+.swatch:nth-child(3)::after { --c: #fb923c; } .swatch:nth-child(4)::after { --c: #facc15; }
+.swatch:nth-child(5)::after { --c: #84cc16; } .swatch:nth-child(6)::after { --c: #10b981; }
+.swatch:nth-child(7)::after { --c: #0ea5e9; } .swatch:nth-child(8)::after { --c: #3b82f6; }
+.swatch:nth-child(9)::after { --c: #8b5cf6; } .swatch:nth-child(10)::after { --c: #a78bfa; }
+
+/* ---------- weather: a glass card with a drifting light, min and max under the temperature ---------- */
+.weather-now {
+    position: relative; isolation: isolate; overflow: hidden; gap: var(--s2); padding: var(--s5) var(--s4);
+    background: color-mix(in srgb, var(--card) 72%, transparent); border: 1px solid var(--line); border-radius: var(--r-lg);
+    -webkit-backdrop-filter: blur(30px); backdrop-filter: blur(30px);
+}
+.weather-now::before {
+    content: ""; position: absolute; z-index: -1; width: 100px; height: 100px; border-radius: 50%;
+    background: var(--firuzeh); opacity: 0.35; inset-inline-start: 60%; top: 8%; transition: transform 1s var(--ease-out);
+}
+.weather-now:hover::before { transform: translate(-50px, 50px); }
+.weather-range { display: flex; width: 100%; margin-top: var(--s2); }
+.weather-range > div { flex: 1; display: grid; gap: 4px; padding-inline: var(--s4); justify-items: end; }
+.weather-range > div + div { justify-items: start; border-inline-start: 2px solid var(--ink); }
+.weather-range b { font-size: var(--fs-xs); }
+.weather-range span { font-size: var(--fs-xs); color: var(--ink-2); }
+.weather-now:has(+ .air-now:not([hidden])) { margin-bottom: 0; border-end-start-radius: 0; border-end-end-radius: 0; }
+.weather-now + .air-now:not([hidden]) { margin-top: 0; border-start-start-radius: 0; border-start-end-radius: 0; border-end-start-radius: var(--r-lg); border-end-end-radius: var(--r-lg); }
+
+/* ---------- bottom bar of the list ---------- */
+.dock {
+    position: relative; display: flex; justify-content: center; width: max-content; max-width: calc(100% - var(--s4));
+    margin: var(--s2) auto max(var(--s3), env(safe-area-inset-bottom)); padding: 0.5rem;
+    background: var(--card); border: 1px solid var(--line); border-radius: 15px; box-shadow: var(--shadow-pop);
+}
+.dock-link {
+    position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center;
+    min-width: 56px; height: 50px; padding: 0 var(--s3); font: inherit; font-size: var(--fs-sm);
+    color: var(--ink-2); background: none; border: 0; border-radius: 8px; cursor: pointer; overflow: hidden;
+    transition: color 140ms var(--ease-out), gap 200ms ease-in;
+}
+.dock-link::before {
+    content: ""; position: absolute; inset: 0; z-index: -1; background: var(--card-2); border-radius: 8px;
+    transform: scaleX(0); transition: transform 200ms ease-in;
+}
+.dock-link .icon { flex: none; width: 26px; height: 26px; }
+.dock-link span { max-width: 0; opacity: 0; overflow: hidden; white-space: nowrap; transition: max-width 200ms ease-in, opacity 200ms ease-in; }
+.dock-link.on { color: var(--firuzeh); }
+.dock-link.on::before, .dock-link:hover::before, .dock-link:focus-visible::before { transform: scaleX(1); }
+.dock-link.on span, .dock-link:focus-visible span { max-width: 80px; opacity: 1; margin-inline-start: var(--s2); }
+@media (hover: hover) { .dock-link:hover span { max-width: 80px; opacity: 1; margin-inline-start: var(--s2); } }
+.dock-link:focus-visible { outline: 2px solid var(--firuzeh); outline-offset: -2px; }
+@media (display-mode: standalone) and (pointer: coarse) { .dock { margin-bottom: max(var(--s3), env(safe-area-inset-bottom), 56px); } }
+
+@media (prefers-reduced-motion: reduce) {
+    .skeleton::after, .gear-btn:hover .icon, .gear-btn:focus-visible .icon { animation: none; }
+    .trash-btn, .trash-btn span, .swatch, .swatch::after, .weather-now::before, .dock-link, .dock-link::before, .dock-link span, .lock-btn .icon, .lock-btn .bling { transition: none; }
+}

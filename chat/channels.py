@@ -27,6 +27,7 @@ log = logging.getLogger("andarun.channels")
 
 CACHE_SECONDS = 600
 RETRY_SECONDS = 60          # after a failure, do not hammer the service
+WEATHER_TIMEOUT = 6          # the forecast matters most; air quality and coins may fail faster
 TIMEOUT_SECONDS = 3          # one worker serves everybody: a slow service must not hold it long
 URL = (
     "https://api.open-meteo.com/v1/forecast?latitude=35.6892&longitude=51.3890"
@@ -43,9 +44,9 @@ _lock = threading.Lock()
 _cache = {"data": None, "at": float("-inf"), "failed_at": float("-inf")}
 
 
-def _get_json(url):
+def _get_json(url, timeout=TIMEOUT_SECONDS):
     request = urllib.request.Request(url, headers={"User-Agent": "andarun/1"})
-    with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:   # noqa: S310 (fixed https URLs)
+    with urllib.request.urlopen(request, timeout=timeout) as response:   # noqa: S310 (fixed https URLs)
         return json.loads(response.read(400_000))
 
 
@@ -65,7 +66,7 @@ def _air():
 
 
 def _fetch():
-    raw = _get_json(URL)
+    raw = _get_json(URL, WEATHER_TIMEOUT)
     current, daily = raw["current"], raw["daily"]
     air = _air()
     return {
