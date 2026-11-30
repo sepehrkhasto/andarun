@@ -27,7 +27,7 @@ log = logging.getLogger("andarun.channels")
 
 CACHE_SECONDS = 600
 RETRY_SECONDS = 60          # after a failure, do not hammer the service
-TIMEOUT_SECONDS = 5
+TIMEOUT_SECONDS = 3          # one worker serves everybody: a slow service must not hold it long
 URL = (
     "https://api.open-meteo.com/v1/forecast?latitude=35.6892&longitude=51.3890"
     "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m"

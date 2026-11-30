@@ -31,7 +31,6 @@ const URLS = {
     groups: app.dataset.groupsUrl,
     tehran: app.dataset.tehranUrl,
     escape: app.dataset.escapeUrl,
-    prayer: app.dataset.prayerUrl,
     market: app.dataset.marketUrl,
 };
 const SAVED_NAME = "پیام‌های ذخیره‌شده";
@@ -321,8 +320,8 @@ function dayLabel(date) {
 // ---------- screens ----------
 
 function show(name) {
-    for (const id of ["boot", "home", "gate", "room", "channel", "escape", "prayer", "market"]) $(id).hidden = id !== name;
-    if (name !== "channel" && name !== "prayer") stopChannel();
+    for (const id of ["boot", "home", "gate", "room", "channel", "escape", "market"]) $(id).hidden = id !== name;
+    if (name !== "channel") stopChannel();
     if (name !== "market") clearInterval(marketTimer);
 }
 
@@ -363,7 +362,7 @@ function renderRoomList() {
         item.append(button);
         return item;
     };
-    const channels = [channelRow("ساعت و هوای تهران", "sun", openChannel), channelRow("تاریخ و اوقات شرعی تهران", "moon", openPrayer), channelRow("قیمت ارز دیجیتال", "chart", openMarket), channelRow("اتاق‌فرارها", "door-open", openEscape)];
+    const channels = [channelRow("ساعت و هوای تهران", "sun", openChannel), channelRow("قیمت ارز دیجیتال", "chart", openMarket), channelRow("اتاق‌فرارها", "door-open", openEscape)];
     list.replaceChildren(...channels, ...shown.map((room) => {
         const item = el("li");
         const button = el("button", "room-item");
@@ -2392,7 +2391,7 @@ MOBILE.addEventListener("change", () => { if (!MOBILE.matches) closeDrawer(); })
 
 // ---------- sheets: my settings, and the room's profile ----------
 
-const SHEET_BEHIND = ["home", "gate", "room", "channel", "escape", "prayer", "market"];
+const SHEET_BEHIND = ["home", "gate", "room", "channel", "escape", "market"];
 let sheetOpener = null;
 
 function openSheet(id, opener) {
@@ -2570,6 +2569,7 @@ const WEATHER_TEXT = (code) => {
 };
 const aqiLevel = (v) => (v <= 50 ? 1 : v <= 100 ? 2 : v <= 150 ? 3 : v <= 200 ? 4 : v <= 300 ? 5 : 6);
 const AQI_TEXT = (v) => ["", "خوب", "متوسط", "ناسالم برای گروه‌های حساس", "ناسالم", "خیلی ناسالم", "خطرناک"][aqiLevel(v)];
+const gregorianFmt = new Intl.DateTimeFormat("fa-IR-u-ca-gregory", { timeZone: "Asia/Tehran", year: "numeric", month: "long", day: "numeric" });
 const clockFmt = new Intl.DateTimeFormat("fa-IR", { timeZone: "Asia/Tehran", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 const clockDateFmt = new Intl.DateTimeFormat("fa-IR-u-ca-persian", { timeZone: "Asia/Tehran", weekday: "long", year: "numeric", month: "long", day: "numeric" });
 const dayNameFmt = new Intl.DateTimeFormat("fa-IR-u-ca-persian", { timeZone: "Asia/Tehran", weekday: "long" });
@@ -2616,6 +2616,7 @@ function openChannel() {
         const now = new Date();
         $("tehran-clock").textContent = clockFmt.format(now);
         $("tehran-date").textContent = clockDateFmt.format(now);
+        $("tehran-date-gregorian").textContent = gregorianFmt.format(now);
     };
     tick();
     loadWeather();
@@ -2623,48 +2624,6 @@ function openChannel() {
     channelTimers = [setInterval(tick, 1000), setInterval(loadWeather, 10 * 60 * 1000)];
 }
 $("channel-back").addEventListener("click", showHome);
-
-// ---------- channel: date and prayer times ----------
-
-const HIJRI_MONTHS = ["", "محرم", "صفر", "ربیع‌الاول", "ربیع‌الثانی", "جمادی‌الاول", "جمادی‌الثانی",
-    "رجب", "شعبان", "رمضان", "شوال", "ذی‌القعده", "ذی‌الحجه"];
-const PRAYER_LABELS = [["Imsak", "اذان امساک"], ["Fajr", "اذان صبح"], ["Sunrise", "طلوع آفتاب"], ["Dhuhr", "اذان ظهر"],
-    ["Sunset", "غروب آفتاب"], ["Maghrib", "اذان مغرب"], ["Midnight", "نیمه‌شب شرعی"]];
-const gregorianFmt = new Intl.DateTimeFormat("fa-IR-u-ca-gregory", { timeZone: "Asia/Tehran", year: "numeric", month: "long", day: "numeric" });
-const faTime = (text) => text.replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[d]);
-
-async function loadPrayer() {
-    try {
-        const data = await api(URLS.prayer);
-        const h = data.hijri;
-        $("date-hijri").textContent = `${nf.format(h.day)} ${HIJRI_MONTHS[h.month] || ""} ${new Intl.NumberFormat("fa-IR", { useGrouping: false }).format(h.year)}`;
-        $("prayer-times").replaceChildren(...PRAYER_LABELS.map(([key, label]) => {
-            const li = el("li");
-            const time = el("strong", "", faTime(data.times[key] || ""));
-            time.dir = "ltr";
-            li.append(el("span", "", label), time);
-            return li;
-        }));
-        $("prayer-note").textContent = data.fresh ? "" : "الان نتونستم داده‌ی تازه بگیرم؛ آخرین داده‌ی موجود رو می‌بینی.";
-    } catch {
-        $("prayer-note").textContent = "اوقات شرعی الان در دسترس نیست.";
-    }
-}
-
-function openPrayer() {
-    show("prayer");
-    const tick = () => {
-        const now = new Date();
-        $("prayer-clock").textContent = clockFmt.format(now);
-        $("date-jalali").textContent = clockDateFmt.format(now);
-        $("date-gregorian").textContent = gregorianFmt.format(now);
-    };
-    tick();
-    loadPrayer();
-    stopChannel();
-    channelTimers = [setInterval(tick, 1000)];
-}
-$("prayer-back").addEventListener("click", showHome);
 
 // ---------- channel: coin prices ----------
 
