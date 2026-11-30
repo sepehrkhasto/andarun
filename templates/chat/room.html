@@ -27,7 +27,6 @@
      data-groups-url="{% url 'chat:api_groups' %}"
      data-tehran-url="{% url 'chat:api_channel_tehran' %}"
      data-escape-url="{% url 'chat:api_channel_escape' %}"
-     data-market-url="{% url 'chat:api_channel_market' %}"
      data-logout-url="{% url 'accounts:logout' %}"
      data-icon-url="{% static 'icons/icon-192.png' %}">
 
@@ -134,6 +133,7 @@
                     <time id="tehran-clock" class="clock" dir="ltr"></time>
                     <span id="tehran-date" class="help"></span>
                     <span id="tehran-date-gregorian" class="help"></span>
+                    <svg class="icon moon" aria-hidden="true"><use href="#i-moon"/></svg>
                 </div>
                 <section id="weather-now" class="weather-now" hidden>
                     <strong id="weather-temp" class="weather-temp"></strong>
@@ -151,6 +151,7 @@
                 </section>
                 <ul id="weather-days" class="weather-days"></ul>
                 <p id="weather-note" class="help" role="status"></p>
+                <button type="button" class="deny-btn" aria-disabled="true" tabindex="-1"><span>فقط برای خوندنه</span><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12.002 2.005c5.518 0 9.998 4.48 9.998 9.997 0 5.518-4.48 9.998-9.998 9.998-5.517 0-9.997-4.48-9.997-9.998 0-5.517 4.48-9.997 9.997-9.997zm0 1.5c-4.69 0-8.497 3.807-8.497 8.497s3.807 8.498 8.497 8.498 8.498-3.808 8.498-8.498-3.808-8.497-8.498-8.497zm0 7.425 2.717-2.718c.146-.146.339-.219.531-.219.404 0 .75.325.75.75 0 .193-.073.384-.219.531l-2.717 2.717 2.727 2.728c.147.147.22.339.22.531 0 .427-.349.75-.75.75-.192 0-.384-.073-.53-.219l-2.729-2.728-2.728 2.728c-.146.146-.338.219-.53.219-.401 0-.751-.323-.751-.75 0-.192.073-.384.22-.531l2.728-2.728-2.722-2.722c-.146-.147-.219-.338-.219-.531 0-.425.346-.749.75-.749.192 0 .385.073.531.219z"/></svg></span></button>
                 <p class="help">داده‌ی هوا و کیفیت هوا از Open-Meteo می‌آد و سرور اندرون هر ۱۰ دقیقه یه بار می‌گیره؛ مرورگر تو به جای دیگه‌ای وصل نمی‌شه.</p>
             </div>
         </main>
@@ -170,29 +171,20 @@
             <div class="home-card channel-card">
                 <h1 class="home-title">اتاق‌فرارها</h1>
                 <p id="escape-summary" class="help"></p>
-                <div id="escape-chips" class="chips" role="group" aria-label="فیلتر بر اساس همراه"></div>
-                <input id="escape-search" class="input" type="search" placeholder="جستجوی اتاق" aria-label="جستجوی اتاق" dir="auto">
+                <div id="escape-stats" class="escape-stats"></div>
+                <div class="escape-bar">
+                    <div id="escape-select" class="select" tabindex="0" role="group" aria-label="فیلتر بر اساس همراه">
+                        <div class="selected"><span id="escape-selected"></span><svg xmlns="http://www.w3.org/2000/svg" height="1em" viewBox="0 0 512 512" class="arrow" aria-hidden="true"><path d="M233.4 406.6c12.5 12.5 32.8 12.5 45.3 0l192-192c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L256 338.7 86.6 169.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l192 192z"/></svg></div>
+                        <div id="escape-options" class="options"></div>
+                    </div>
+                    <div class="srch">
+                        <input id="escape-search" class="srch-input" type="search" name="escape-search" required placeholder="جستجو…" aria-label="جستجوی اتاق" dir="auto" autocomplete="off">
+                        <div class="srch-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" aria-hidden="true"><path d="M221.09 64a157.09 157.09 0 10157.09 157.09A157.1 157.1 0 00221.09 64z" fill="none" stroke="currentColor" stroke-miterlimit="10" stroke-width="32"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-miterlimit="10" stroke-width="32" d="M338.29 338.29L448 448"/></svg></div>
+                    </div>
+                </div>
                 <ul id="escape-list" class="escape-list"></ul>
                 <p id="escape-note" class="help" role="status"></p>
-            </div>
-        </main>
-    </div>
-
-    <div id="market" class="gate" hidden>
-        <header class="topbar">
-            <button id="market-back" type="button" class="btn quiet sm"><svg class="icon sm"><use href="#i-arrow-right"/></svg>گفتگوها</button>
-            <nav>
-                <button type="button" class="icon-btn" data-theme-toggle aria-label="تغییر تم" data-tip="تغییر تم">
-                    <svg class="icon when-dark"><use href="#i-sun"/></svg><svg class="icon when-light"><use href="#i-moon"/></svg>
-                </button>
-            </nav>
-        </header>
-        <main class="gate-body">
-            <div class="home-card channel-card">
-                <h1 class="home-title">قیمت ارز دیجیتال</h1>
-                <ul id="market-list" class="market-list"></ul>
-                <p id="market-note" class="help" role="status"></p>
-                <p class="help">قیمت‌ها به دلار آمریکاست و از CoinGecko می‌آد؛ سرور اندرون هر ۲ دقیقه یه بار می‌گیره. قیمت دلار و طلا به تومان ازش در نمی‌آد.</p>
+                <button type="button" class="deny-btn" aria-disabled="true" tabindex="-1"><span>فقط برای خوندنه</span><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12.002 2.005c5.518 0 9.998 4.48 9.998 9.997 0 5.518-4.48 9.998-9.998 9.998-5.517 0-9.997-4.48-9.997-9.998 0-5.517 4.48-9.997 9.997-9.997zm0 1.5c-4.69 0-8.497 3.807-8.497 8.497s3.807 8.498 8.497 8.498 8.498-3.808 8.498-8.498-3.808-8.497-8.498-8.497zm0 7.425 2.717-2.718c.146-.146.339-.219.531-.219.404 0 .75.325.75.75 0 .193-.073.384-.219.531l-2.717 2.717 2.727 2.728c.147.147.22.339.22.531 0 .427-.349.75-.75.75-.192 0-.384-.073-.53-.219l-2.729-2.728-2.728 2.728c-.146.146-.338.219-.53.219-.401 0-.751-.323-.751-.75 0-.192.073-.384.22-.531l2.728-2.728-2.722-2.722c-.146-.147-.219-.338-.219-.531 0-.425.346-.749.75-.749.192 0 .385.073.531.219z"/></svg></span></button>
             </div>
         </main>
     </div>
@@ -465,7 +457,7 @@
                     </div>
                     <div class="field">
                         <span class="label">اعلان و صدا</span>
-                        <button id="notify-toggle" type="button" class="btn quiet sm" aria-pressed="false"><svg class="icon sm"><use href="#i-bell"/></svg><span id="notify-label">روشن کردن اعلان</span></button>
+                        <button id="notify-toggle" type="button" class="notif-btn" aria-pressed="false"><svg class="icon sm bell"><use href="#i-bell"/></svg><span id="notify-label">روشن کردن اعلان</span><span class="arrow" aria-hidden="true">›</span></button>
                         <p class="help">اعلان فقط وقتی کار می‌کنه که برنامه باز یا توی پس‌زمینه باشه، و فقط می‌گه «پیام جدید» (بدون متن و بدون اسم).</p>
                     </div>
                     <div id="install-box" class="field" hidden>

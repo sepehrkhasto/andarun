@@ -31,7 +31,6 @@ const URLS = {
     groups: app.dataset.groupsUrl,
     tehran: app.dataset.tehranUrl,
     escape: app.dataset.escapeUrl,
-    market: app.dataset.marketUrl,
 };
 const SAVED_NAME = "پیام‌های ذخیره‌شده";
 const CSRF = document.querySelector('meta[name="csrf-token"]').content;
@@ -320,9 +319,8 @@ function dayLabel(date) {
 // ---------- screens ----------
 
 function show(name) {
-    for (const id of ["boot", "home", "gate", "room", "channel", "escape", "market"]) $(id).hidden = id !== name;
+    for (const id of ["boot", "home", "gate", "room", "channel", "escape"]) $(id).hidden = id !== name;
     if (name !== "channel") stopChannel();
-    if (name !== "market") clearInterval(marketTimer);
 }
 
 function gateShow(name) {
@@ -362,7 +360,7 @@ function renderRoomList() {
         item.append(button);
         return item;
     };
-    const channels = [channelRow("ساعت و هوای تهران", "sun", openChannel), channelRow("قیمت ارز دیجیتال", "chart", openMarket), channelRow("اتاق‌فرارها", "door-open", openEscape)];
+    const channels = [channelRow("ساعت و هوای تهران", "sun", openChannel), channelRow("اتاق‌فرارها", "door-open", openEscape)];
     list.replaceChildren(...channels, ...shown.map((room) => {
         const item = el("li");
         const button = el("button", "room-item");
@@ -2391,7 +2389,7 @@ MOBILE.addEventListener("change", () => { if (!MOBILE.matches) closeDrawer(); })
 
 // ---------- sheets: my settings, and the room's profile ----------
 
-const SHEET_BEHIND = ["home", "gate", "room", "channel", "escape", "market"];
+const SHEET_BEHIND = ["home", "gate", "room", "channel", "escape"];
 let sheetOpener = null;
 
 function openSheet(id, opener) {
@@ -2628,38 +2626,6 @@ function openChannel() {
 }
 $("channel-back").addEventListener("click", showHome);
 
-// ---------- channel: coin prices ----------
-
-const COIN_NAMES = { bitcoin: "بیت‌کوین", ethereum: "اتریوم", tether: "تتر", binancecoin: "بایننس کوین", solana: "سولانا",
-    ripple: "ریپل", "the-open-network": "تون‌کوین", dogecoin: "دوج‌کوین", tron: "ترون" };
-const usd = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 4 });
-let marketTimer = null;
-
-async function loadMarket() {
-    try {
-        const data = await api(URLS.market);
-        $("market-list").replaceChildren(...data.coins.map((coin) => {
-            const li = el("li");
-            const change = coin.change == null ? "" : `${coin.change > 0 ? "+" : ""}${nf.format(Math.round(coin.change * 10) / 10)}٪`;
-            const tag = el("span", `coin-change${coin.change > 0 ? " up" : coin.change < 0 ? " down" : ""}`, change);
-            tag.dir = "ltr";
-            li.append(el("span", "", COIN_NAMES[coin.id] || coin.id), tag, el("strong", "", `$${usd.format(coin.usd)}`));
-            return li;
-        }));
-        $("market-note").textContent = data.fresh ? "" : "الان نتونستم قیمت تازه بگیرم؛ آخرین قیمت موجود رو می‌بینی.";
-    } catch {
-        $("market-note").textContent = "قیمت‌ها الان در دسترس نیست.";
-    }
-}
-
-function openMarket() {
-    show("market");
-    loadMarket();
-    clearInterval(marketTimer);
-    marketTimer = setInterval(loadMarket, 2 * 60 * 1000);
-}
-$("market-back").addEventListener("click", () => { clearInterval(marketTimer); showHome(); });
-
 // ---------- channel: the escape rooms ----------
 
 const PERSON_COLORS = ["#3ad27c", "#5fb2ff", "#ffc23d", "#ff6f9a", "#b98cff", "#f39a5b"];
@@ -2679,6 +2645,7 @@ function drawEscape() {
     });
     $("escape-list").replaceChildren(...rooms.map((room) => {
         const item = el("li", `escape-room${room.record ? " record" : ""}`);
+        item.style.setProperty("--i", String(Math.min(rooms.indexOf(room), 12)));
         const number = el("span", "escape-n", nf.format(room.n));
         const body = el("div", "escape-body");
         const link = el("a", "escape-name", room.name);
@@ -2708,14 +2675,32 @@ function drawEscape() {
 function buildEscape() {
     const data = escapeData;
     const again = data.rooms.filter((r) => r.again).length;
-    $("escape-summary").textContent = `${data.me} ${nf.format(data.rooms.length)} اتاق رفته؛ ${nf.format(again)} تاشون رو دو بار.`;
-    const chips = [["all", "همه"], ...data.people.map((name, i) => [i, name]), ["alone", "تنها"]];
-    $("escape-chips").replaceChildren(...chips.map(([value, label]) => {
-        const button = el("button", `chip${value === escapeFilter ? " on" : ""}`, label);
-        button.type = "button";
-        button.setAttribute("aria-pressed", String(value === escapeFilter));
-        button.addEventListener("click", () => { escapeFilter = value; buildEscape(); });
-        return button;
+    $("escape-summary").textContent = data.me;
+    const tile = (value, label) => {
+        const box = el("div", "escape-stat");
+        box.append(el("strong", "", nf.format(value)), el("span", "", label));
+        return box;
+    };
+    $("escape-stats").replaceChildren(tile(data.rooms.length, "اتاق رفته"), tile(again, "بار دوم"));
+    const choices = [["all", "همه"], ...data.people.map((name, i) => [i, name]), ["alone", "تنها"]];
+    $("escape-selected").textContent = choices.find(([value]) => value === escapeFilter)[1];
+    $("escape-options").replaceChildren(...choices.map(([value, label]) => {
+        const row = el("div");
+        const input = el("input");
+        input.type = "radio";
+        input.name = "escape-option";
+        input.id = `escape-opt-${value}`;
+        input.checked = value === escapeFilter;
+        input.addEventListener("change", () => {
+            escapeFilter = value;
+            buildEscape();
+            $("escape-select").blur();
+        });
+        const text = el("label", "option");
+        text.htmlFor = input.id;
+        text.dataset.txt = label;
+        row.append(input, text);
+        return row;
     }));
     drawEscape();
 }
