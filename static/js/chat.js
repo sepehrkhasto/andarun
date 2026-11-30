@@ -2635,6 +2635,8 @@ $("channel-back").addEventListener("click", showHome);
 const PERSON_COLORS = ["#3ad27c", "#5fb2ff", "#ffc23d", "#ff6f9a", "#b98cff", "#f39a5b"];
 let escapeData = null;
 let escapeFilter = "all";          // "all", "alone", or a person's index
+const ESCAPE_PAGE = 20;
+let escapeShown = ESCAPE_PAGE;     // rooms on screen; "show more" adds a page
 
 function escapeLink(room) {
     return room.link || `https://www.google.com/search?q=${encodeURIComponent(`اتاق فرار ${room.name}`)}`;
@@ -2647,7 +2649,8 @@ function drawEscape() {
         if (escapeFilter === "alone" ? !room.alone : escapeFilter !== "all" && !room.with.includes(escapeFilter)) return false;
         return !query || room.name.includes(query) || room.tag.includes(query);
     });
-    $("escape-list").replaceChildren(...rooms.map((room) => {
+    const visible = rooms.slice(0, escapeShown);
+    const items = visible.map((room) => {
         const item = el("li", `escape-room${room.record ? " record" : ""}`);
         item.style.setProperty("--i", String(Math.min(rooms.indexOf(room), 12)));
         const number = el("span", "escape-n", nf.format(room.n));
@@ -2662,17 +2665,30 @@ function drawEscape() {
         if (room.star) tags.append(el("em", "gold", "محبوب"));
         if (room.again) tags.append(el("em", "", "بار دوم"));
         const who = el("span", "escape-who");
+        const group = el("span", "avatar-group");
         for (const index of room.with) {
-            const dot = el("i", "", data.people[index]);
+            const initials = data.people[index].split(" ").slice(0, 2).map((word) => Array.from(word)[0]).join("");
+            const dot = el("i", "avatar", initials);
             dot.style.setProperty("--c", PERSON_COLORS[index % PERSON_COLORS.length]);
             dot.title = data.people[index];
-            who.append(dot);
+            group.append(dot);
         }
+        if (room.with.length) who.append(group, el("span", "escape-names", room.with.map((index) => data.people[index]).join("، ")));
         if (room.alone) who.append(el("em", "", "تنها"));
         body.append(link, tags, who);
         item.append(number, body);
         return item;
-    }));
+    });
+    if (rooms.length > visible.length) {
+        const more = el("li", "escape-more");
+        const button = el("button", "btn quiet sm", `نمایش بیشتر (${nf.format(rooms.length - visible.length)} اتاق دیگه)`);
+        button.type = "button";
+        button.addEventListener("click", () => { escapeShown += ESCAPE_PAGE; drawEscape(); });
+        more.append(button);
+        items.push(more);
+    }
+    $("escape-list").replaceChildren(...items);
+    $("escape-count").textContent = rooms.length ? `${nf.format(rooms.length)} اتاق` : "";
     $("escape-note").textContent = rooms.length ? "" : "اتاقی پیدا نشد.";
 }
 
@@ -2697,6 +2713,7 @@ function buildEscape() {
         input.checked = value === escapeFilter;
         input.addEventListener("change", () => {
             escapeFilter = value;
+            escapeShown = ESCAPE_PAGE;
             buildEscape();
             $("escape-select").blur();
         });
@@ -2719,7 +2736,7 @@ async function openEscape() {
     }
 }
 $("escape-back").addEventListener("click", showHome);
-$("escape-search").addEventListener("input", () => { if (escapeData) drawEscape(); });
+$("escape-search").addEventListener("input", () => { escapeShown = ESCAPE_PAGE; if (escapeData) drawEscape(); });
 
 // ---------- the site's owner: members and invites (not groups: every member makes their own) ----------
 

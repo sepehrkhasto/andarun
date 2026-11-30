@@ -30,6 +30,11 @@
      data-logout-url="{% url 'accounts:logout' %}"
      data-icon-url="{% static 'icons/icon-192.png' %}">
 
+    <dialog id="photo-dialog" class="lightbox" aria-label="مشاهده عکس">
+        <button type="button" id="photo-x" class="icon-btn lightbox-x" aria-label="بستن"><svg class="icon"><use href="#i-x"/></svg></button>
+        <img id="photo-big" alt="">
+        <p id="photo-caption" class="lightbox-caption"></p>
+    </dialog>
     <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
 
     <!-- loading: before the first answer from the server -->
@@ -405,7 +410,7 @@
             <div class="sheet-body">
                 <div class="field">
                     <label for="people-search">جستجوی نام کاربری</label>
-                    <input id="people-search" class="input" dir="ltr" autocomplete="off" spellcheck="false">
+                    <div class="input-group"><svg class="icon sm" aria-hidden="true"><use href="#i-search"/></svg><input id="people-search" class="input" dir="ltr" autocomplete="off" spellcheck="false"></div>
                 </div>
                 <section id="requests-section" class="rail-section" hidden>
                     <h2 class="rail-title"><span>درخواست‌های گفتگو</span></h2>
