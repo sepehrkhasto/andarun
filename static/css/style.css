@@ -2479,3 +2479,28 @@ a.text-btn, a.setting-row { text-decoration: none; }
 .escape-who .avatar-group + .escape-names { margin-inline-start: var(--s1); }
 .escape-list { margin: 0; }
 :root[data-theme="dark"] .escape-bar .srch-input, :root[data-theme="dark"] .escape-bar .srch-input:focus, :root[data-theme="dark"] .escape-bar .srch-input:not(:invalid) { box-shadow: none; }
+
+/* photo viewer */
+.avatar-img, .mark-img { cursor: zoom-in; }
+.room-item .avatar-img, .room-item .mark-img, button .avatar-img, button .mark-img, a .avatar-img, a .mark-img { cursor: inherit; }
+dialog.lightbox {
+    width: min(94vw, 560px); max-height: 92dvh; padding: var(--s3); color: var(--ink); background: var(--card);
+    border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-pop); overflow: hidden;
+}
+dialog.lightbox::backdrop { background: var(--scrim); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+dialog.lightbox[open] { animation: pop-in 200ms var(--ease-out); display: grid; gap: var(--s2); justify-items: center; }
+dialog.lightbox img { width: min(100%, 420px); height: auto; max-height: 74dvh; border-radius: var(--r-md); object-fit: contain; background: var(--card-2); cursor: default; }
+.lightbox-x { justify-self: end; }
+.lightbox-caption { margin: 0; font-weight: 700; }
+.lightbox-caption:empty { display: none; }
+
+/* ---------- final pass: one look for every toggle group, and an input with an icon (after shadcn/ui Toggle Group, Input Group) ---------- */
+.split-mode, .bg-choice { gap: 2px; padding: 3px; background: var(--card-2); border: 1px solid var(--line); border-radius: var(--r-md); }
+.split-btn, .bg-btn { font-size: var(--fs-sm); font-weight: 600; transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out), transform 160ms var(--ease-out); }
+.split-btn:hover, .bg-btn:hover { color: var(--ink); }
+.split-btn.on, .bg-btn[aria-pressed="true"] { color: var(--ink); background: var(--card); box-shadow: var(--shadow-sm); font-weight: 700; transform: translateY(-1px); }
+.split-btn:focus-visible, .bg-btn:focus-visible { outline: 2px solid var(--firuzeh); outline-offset: -2px; }
+.input-group { position: relative; display: flex; align-items: center; }
+.input-group > .icon { position: absolute; inset-inline-start: var(--s3); color: var(--ink-3); pointer-events: none; }
+.input-group > .input { padding-inline-start: calc(var(--s3) + 26px); }
+@media (prefers-reduced-motion: reduce) { .split-btn, .bg-btn { transition: none; transform: none; } }

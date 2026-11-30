@@ -236,6 +236,23 @@ function setMark(node, url) {
     }
 }
 
+// ---------- photo viewer: a tap on a group photo or a profile photo shows it large ----------
+function openPhoto(url, caption) {
+    const dialog = $("photo-dialog");
+    $("photo-big").src = url;
+    $("photo-caption").textContent = caption || "";
+    if (!dialog.open) dialog.showModal();
+}
+$("photo-x").addEventListener("click", () => $("photo-dialog").close());
+$("photo-dialog").addEventListener("click", (event) => { if (event.target.id !== "photo-big") $("photo-dialog").close(); });
+document.addEventListener("click", (event) => {
+    const image = event.target instanceof Element ? event.target.closest("img.avatar-img, img.mark-img") : null;
+    if (!image || image.closest("button, a, dialog")) return;
+    const holder = image.parentElement;
+    const caption = holder?.dataset.user || (holder?.id === "sheet-mark" ? $("sheet-room-name").textContent : "");
+    openPhoto(image.src, caption);
+});
+
 // ---------- toasts and status ----------
 
 function toast(text, kind = "info", ms = 3600) {
