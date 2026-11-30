@@ -31,3 +31,32 @@
     }
     if (fineKeyboard) focusFirst();
 })();
+
+// a show/hide button on every password field (one small eye, no extra libraries)
+for (const input of document.querySelectorAll('.auth-card input[type="password"]')) {
+    const wrap = document.createElement("span");
+    wrap.className = "pw-wrap";
+    input.replaceWith(wrap);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "pw-toggle";
+    button.setAttribute("aria-label", "نمایش رمز");
+    button.setAttribute("aria-pressed", "false");
+    const icon = (name) => {
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        svg.setAttribute("class", "icon sm");
+        const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+        use.setAttribute("href", `#i-${name}`);
+        svg.append(use);
+        return svg;
+    };
+    button.append(icon("eye"));
+    button.addEventListener("click", () => {
+        const show = input.type === "password";
+        input.type = show ? "text" : "password";
+        button.setAttribute("aria-pressed", String(show));
+        button.setAttribute("aria-label", show ? "پنهان کردن رمز" : "نمایش رمز");
+        button.replaceChildren(icon(show ? "eye-off" : "eye"));
+    });
+    wrap.append(input, button);
+}

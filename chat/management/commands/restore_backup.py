@@ -5,8 +5,8 @@ from django.db import transaction
 from django.utils.dateparse import parse_datetime
 
 from accounts.models import Invite, User
-from chat.models import Message, Room, RoomKey, invalidate_room_state
-from chat.owner import BACKUP_FORMAT, BACKUP_VERSION
+from chat.models import AccountKey, ChatRequest, KeyShare, MemberPhoto, Message, Room, RoomKey, invalidate_room_state
+from chat.owner import BACKUP_FORMAT, READABLE_BACKUP_VERSIONS
 
 
 class Command(BaseCommand):
@@ -23,7 +23,7 @@ class Command(BaseCommand):
                 data = json.load(handle)
         except (OSError, ValueError) as error:
             raise CommandError(f"cannot read the file: {error}")
-        if data.get("format") != BACKUP_FORMAT or data.get("version") != BACKUP_VERSION:
+        if data.get("format") != BACKUP_FORMAT or data.get("version") not in READABLE_BACKUP_VERSIONS:
             raise CommandError("this is not a backup this version can read")
 
         if (User.objects.exists() or Message.objects.exists()) and not replace:
@@ -58,7 +58,9 @@ class Command(BaseCommand):
             rooms = []
             for row in data["rooms"]:
                 room = Room.objects.create(
-                    name=row["name"], auto_join=row["auto_join"], retention_days=row["retention_days"],
+                    name=row["name"], kind=row.get("kind", Room.GROUP), pair=row.get("pair"),
+                    owner=users.get(row.get("owner")),
+                    auto_join=row["auto_join"], retention_days=row["retention_days"],
                     photo_iv=row["photo_iv"], photo_ciphertext=row["photo_ciphertext"],
                 )
                 Room.objects.filter(pk=room.pk).update(created_at=parse_datetime(row["created_at"]))
@@ -70,6 +72,22 @@ class Command(BaseCommand):
                         check_iv=key["check_iv"], check_ciphertext=key["check_ciphertext"])
                     RoomKey.objects.filter(pk=made.pk).update(created_at=parse_datetime(key["created_at"]))
                 rooms.append(room)
+
+            for row in data.get("account_keys", []):
+                AccountKey.objects.create(
+                    user=users[row["user"]], public_key=row["public_key"], salt=row["salt"],
+                    iterations=row["iterations"], wrap_iv=row["wrap_iv"], wrapped_private=row["wrapped_private"])
+            for row in data.get("key_shares", []):
+                key = RoomKey.current(rooms[row["room"]])
+                if key is not None:
+                    KeyShare.objects.create(
+                        key=key, user=users[row["user"]], sender=users[row["sender"]],
+                        iv=row["iv"], ciphertext=row["ciphertext"])
+            for row in data.get("chat_requests", []):
+                ChatRequest.objects.create(sender=users[row["sender"]], receiver=users[row["receiver"]])
+            for row in data.get("member_photos", []):
+                MemberPhoto.objects.create(
+                    room=rooms[row["room"]], user=users[row["user"]], iv=row["iv"], ciphertext=row["ciphertext"])
 
             for row in data["messages"]:
                 made = Message.objects.create(

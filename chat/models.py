@@ -17,8 +17,22 @@ class Room(models.Model):
     """
     # how long messages are kept; None means forever
     RETENTION_CHOICES = (1, 7, 30, 90, None)
+    GROUP, DM, SAVED = "group", "dm", "saved"
+    KIND_CHOICES = ((GROUP, "گروه"), (DM, "پیام خصوصی"), (SAVED, "پیام‌های ذخیره‌شده"))
+    SAVED_NAME = "پیام‌های ذخیره‌شده"
+    DM_RETENTION_DAYS = 30
 
-    name = models.CharField("نام", max_length=60)
+    # a group is made by the owner; a "dm" is a room of exactly two people and "saved"
+    # a room of one (your own notes). Their key comes from the members' account keys
+    # instead of a typed password, and "pair" keeps each of them unique.
+    kind = models.CharField("نوع", max_length=8, choices=KIND_CHOICES, default=GROUP, db_index=True)
+    pair = models.CharField(max_length=40, null=True, blank=True, unique=True, editable=False)
+    name = models.CharField("نام", max_length=60, blank=True)
+    # the person who made a group and manages it (members, name, photo, retention); null for private chats
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL, verbose_name="سازنده", null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="owned_rooms",
+    )
     created_at = models.DateTimeField("ساخته‌شده در", auto_now_add=True)
     members = models.ManyToManyField(settings.AUTH_USER_MODEL, verbose_name="اعضا", related_name="rooms", blank=True)
     # accounts created later (by invite) join these rooms on their own
@@ -34,7 +48,51 @@ class Room(models.Model):
         verbose_name_plural = "چت‌روم‌ها"
 
     def __str__(self):
+        return self.name or self.get_kind_display()
+
+    def title_for(self, user):
+        """What this room is called to `user`: the other person for a private chat."""
+        if self.kind == self.SAVED:
+            return self.SAVED_NAME
+        if self.kind == self.DM:
+            other = [m.username for m in self.members.all() if m.id != user.id]
+            return other[0] if other else "؟"
         return self.name
+
+
+class AccountKey(models.Model):
+    """The public half of a person's key pair and the private half locked with a passphrase.
+
+    The browser makes the pair, locks the private key with a key from PBKDF2(passphrase)
+    and sends only the result. The passphrase never reaches the server, so the server
+    cannot read private chats or saved messages. Private chats use a key both people
+    get from their own private key and the other's public key.
+    """
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="account_key")
+    public_key = models.CharField(max_length=100)       # base64, P-256 point (65 bytes)
+    salt = models.CharField(max_length=24)
+    iterations = models.PositiveIntegerField()
+    wrap_iv = models.CharField(max_length=16)
+    wrapped_private = models.CharField(max_length=400)  # base64, AES-GCM of the PKCS8 private key
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "کلید حساب"
+        verbose_name_plural = "کلیدهای حساب"
+
+    def __str__(self):
+        return f"Account key of {self.user_id}"
+
+
+class MemberPhoto(models.Model):
+    """A member's profile photo as one room sees it: a small image encrypted with that room's key."""
+    room = models.ForeignKey(Room, on_delete=models.CASCADE, related_name="member_photos")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="room_photos")
+    iv = models.CharField(max_length=16)
+    ciphertext = models.TextField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["room", "user"], name="one_photo_per_member_per_room")]
 
 
 class RoomKey(models.Model):
@@ -58,6 +116,37 @@ class RoomKey(models.Model):
     @classmethod
     def current(cls, room):
         return cls.objects.filter(room=room).order_by("-id").first()
+
+
+class KeyShare(models.Model):
+    """A room key locked for one member.
+
+    A group has no password. Its creator makes a random AES key and, for every member,
+    locks it with a key both of them can compute (ECDH between their account keys).
+    The server stores only these locked copies; a member opens theirs with their own
+    private key. `sender` is the member who locked it, so the opener knows whose public
+    key to use. A new key (after removing someone) replaces all shares.
+    """
+    key = models.ForeignKey(RoomKey, on_delete=models.CASCADE, related_name="shares")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="key_shares")
+    sender = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    iv = models.CharField(max_length=16)
+    ciphertext = models.CharField(max_length=100)       # base64 of 32 key bytes + 16 tag
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["key", "user"], name="one_share_per_member_per_key")]
+
+
+class ChatRequest(models.Model):
+    """"I would like to talk to you": a private chat starts only when the other person accepts."""
+    sender = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="requests_sent")
+    receiver = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="requests_received")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["sender", "receiver"], name="one_request_per_pair")]
+        verbose_name = "درخواست گفتگو"
+        verbose_name_plural = "درخواست‌های گفتگو"
 
 
 class Message(models.Model):

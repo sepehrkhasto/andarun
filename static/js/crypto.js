@@ -99,6 +99,98 @@ export async function verifyCheck(key, ivB64, ciphertextB64) {
     }
 }
 
+// ---------- account key: private chats and saved messages ----------
+//
+// Each account has one P-256 key pair. The private half is locked with a key from
+// PBKDF2(passphrase) and stored on the server only in that locked form, so it
+// works on every device and the server cannot open it. A private chat uses a key
+// both people get on their own (my private key with their public key, run through
+// HKDF); saved messages use my private key with my own public key.
+
+const CURVE = { name: "ECDH", namedCurve: "P-256" };
+
+export async function createAccountKey(passphrase) {
+    const pair = await crypto.subtle.generateKey(CURVE, true, ["deriveBits"]);
+    const publicKey = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
+    const pkcs8 = new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey));
+    const salt = toB64(randomBytes(16));
+    const wrap = await deriveKey(passphrase, salt, PBKDF2_ITERATIONS);
+    const sealed = await seal(wrap, pkcs8, aad("account-key"));
+    return {
+        public_key: toB64(publicKey), salt, iterations: PBKDF2_ITERATIONS,
+        wrap_iv: sealed.iv, wrapped_private: sealed.ciphertext,
+    };
+}
+
+// null when the passphrase is wrong
+export async function openAccountKey(passphrase, params) {
+    try {
+        const wrap = await deriveKey(passphrase, params.salt, params.iterations);
+        const pkcs8 = await open(wrap, params.wrap_iv, params.wrapped_private, aad("account-key"));
+        const priv = await crypto.subtle.importKey("pkcs8", pkcs8, CURVE, false, ["deriveBits"]);
+        return { priv, publicKey: params.public_key };
+    } catch {
+        return null;
+    }
+}
+
+async function sharedKey(priv, theirPublic, salt, info) {
+    const theirs = await crypto.subtle.importKey("raw", fromB64(theirPublic), CURVE, false, []);
+    const bits = await crypto.subtle.deriveBits({ name: "ECDH", public: theirs }, priv, 256);
+    const material = await crypto.subtle.importKey("raw", bits, "HKDF", false, ["deriveKey"]);
+    return crypto.subtle.deriveKey(
+        { name: "HKDF", hash: "SHA-256", salt: encoder.encode(salt), info: encoder.encode(info) },
+        material, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"],
+    );
+}
+
+export function privateChatKey(account, theirPublic) {
+    // both sides sort the two public keys, so both get the same salt and the same key
+    const [first, second] = [account.publicKey, theirPublic].sort();
+    return sharedKey(account.priv, theirPublic, `${first}\n${second}`, `${VERSION} private chat`);
+}
+
+export function savedKey(account) {
+    return sharedKey(account.priv, account.publicKey, account.publicKey, `${VERSION} saved messages`);
+}
+
+// ---------- group keys ----------
+//
+// A group has no password. Its maker draws 32 random bytes as the group key and locks a
+// copy for every member with a key both of them can compute (my private key with their
+// public key). The server keeps only the locked copies, each opened with the member's
+// own private key. `sender` is who locked it; the opener uses the sender's public key.
+
+export function newGroupKeyBytes() {
+    return randomBytes(32);
+}
+
+// extractable: the owner needs the bytes to lock the same key for a person who is added later
+export function useGroupKey(bytes) {
+    return crypto.subtle.importKey("raw", bytes, "AES-GCM", true, ["encrypt", "decrypt"]);
+}
+
+function groupWrapKey(account, theirPublic) {
+    const [first, second] = [account.publicKey, theirPublic].sort();
+    return sharedKey(account.priv, theirPublic, `${first}\n${second}`, `${VERSION} group key`);
+}
+
+// the key bytes locked for `username`, whose public key is `theirPublic`
+export async function lockGroupKey(account, theirPublic, bytes, username) {
+    const wrap = await groupWrapKey(account, theirPublic);
+    return seal(wrap, bytes, aad("group-key", username));
+}
+
+// the group key for me (`username`), from a copy `senderPublic`'s owner locked; null when it does not open
+export async function unlockGroupKey(account, senderPublic, ivB64, ciphertextB64, username) {
+    try {
+        const wrap = await groupWrapKey(account, senderPublic);
+        return await open(wrap, ivB64, ciphertextB64, aad("group-key", username));
+    } catch {
+        return null;
+    }
+}
+
 // Padding: 4-byte length, the data, then zeros up to a multiple of 256.
 export function pad(data) {
     const total = Math.ceil((data.length + 4) / PAD_BLOCK) * PAD_BLOCK;

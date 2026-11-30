@@ -29,3 +29,15 @@
 - Show who has read up to which message, without the server learning more than it already does
 - Move to a host reachable inside Iran during international shutdowns
 
+
+
+## v3 (done)
+
+- Groups made by any member, with a random key locked for each member (no room password).
+- Private chats between two members with an automatic key, started by a request the other person accepts.
+- Saved messages.
+- Encrypted profile photos, shown to members of shared rooms.
+- A clearer invite-only sign-up page (steps, show/hide password).
+- A read-only channel with the time, date and weather in Tehran (Open-Meteo, fetched by the server). Price and movie channels were left out: those sites are not on PythonAnywhere's free-plan allowlist.
+
+Ideas for later: a safety-number check between two people, a retention choice for private chats, a recovery file for the account key.

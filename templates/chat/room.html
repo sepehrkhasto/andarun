@@ -18,6 +18,14 @@
      data-rooms-url="{% url 'chat:api_rooms' %}"
      data-me-url="{% url 'chat:api_me' %}"
      data-owner-url="{% url 'chat:api_owner' %}"
+     data-account-key-url="{% url 'chat:api_account_key' %}"
+     data-user-key-url="{% url 'chat:api_user_key' %}"
+     data-dm-url="{% url 'chat:api_dm' %}"
+     data-saved-url="{% url 'chat:api_saved' %}"
+     data-people-url="{% url 'chat:api_people' %}"
+     data-requests-url="{% url 'chat:api_requests' %}"
+     data-groups-url="{% url 'chat:api_groups' %}"
+     data-tehran-url="{% url 'chat:api_channel_tehran' %}"
      data-logout-url="{% url 'accounts:logout' %}"
      data-icon-url="{% static 'icons/icon-192.png' %}">
 
@@ -53,9 +61,15 @@
         </header>
         <main id="main" class="gate-body">
             <div class="home-card">
-                <h1 class="home-title">گفتگوها</h1>
+                <div class="home-head">
+                    <h1 class="home-title">گفتگوها</h1>
+                    <div class="home-actions">
+                        <button id="open-people" type="button" class="btn quiet sm" aria-haspopup="dialog" aria-controls="people-sheet"><svg class="icon sm"><use href="#i-users"/></svg>افراد<span id="people-badge" class="badge" hidden></span></button>
+                        <button id="new-group-btn" type="button" class="btn sm"><svg class="icon sm"><use href="#i-plus"/></svg>گروه جدید</button>
+                    </div>
+                </div>
                 <ul id="room-list" class="room-list" aria-live="polite"></ul>
-                <p id="home-empty" class="help" hidden>هنوز عضو هیچ چت‌رومی نیستی. از مدیر گروه بخواه اضافه‌ت کنه.</p>
+                <p id="home-empty" class="help" hidden>هنوز گفتگویی نداری. از «افراد» برای یکی درخواست پیام بفرست یا یه گروه بساز.</p>
                 <div id="home-tools" class="home-tools"></div>
             </div>
         </main>
@@ -82,59 +96,44 @@
                     <p id="gate-loading-text">در حال اتصال…</p>
                 </div>
 
-                <section id="setup" hidden>
-                    <div class="auth-head">
-                        <div class="mark"><svg class="icon"><use href="#i-key-round"/></svg></div>
-                        <h1>ساخت رمز <span class="gate-room"></span></h1>
-                        <p>رمز چت‌روم رو بساز و <strong>حضوری</strong> به دوستات بده، نه تو پیام‌رسان دیگه‌ای.</p>
-                    </div>
-                </section>
-
                 <section id="waiting" hidden>
                     <div class="auth-head">
                         <div class="mark"><svg class="icon"><use href="#i-clock"/></svg></div>
-                        <h1>چت‌روم هنوز آماده نیست</h1>
-                        <p>مدیر گروه هنوز رمز این چت‌روم رو تعیین نکرده.</p>
+                        <h1>هنوز آماده نیست</h1>
+                        <p id="waiting-text">کلید این گفتگو هنوز برای تو آماده نشده.</p>
                     </div>
                 </section>
 
-                <form id="unlock" hidden autocomplete="off">
-                    <div class="auth-head">
-                        <div class="mark"><svg class="icon"><use href="#i-lock"/></svg></div>
-                        <h1>باز کردن <span class="gate-room"></span></h1>
-                        <p>پیام‌ها فقط توی مرورگر تو باز می‌شن؛ سرور فقط متن رمزشده رو می‌بینه.</p>
-                    </div>
-                    <div class="field">
-                        <label for="unlock-password">رمز چت‌روم</label>
-                        <div class="input-wrap">
-                            <input id="unlock-password" class="input" type="password" required dir="ltr" autocomplete="off">
-                            <button type="button" class="icon-btn" data-reveal="unlock-password" aria-label="نمایش رمز"><svg class="icon"><use href="#i-eye"/></svg></button>
-                        </div>
-                        <p class="help">این رمز با رمز حسابت فرق داره و هیچ‌وقت به سرور فرستاده نمی‌شه.</p>
-                    </div>
-                    <button type="submit" class="btn"><span class="btn-label">باز کن</span><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span></button>
-                </form>
-
-                <form id="key-form" hidden autocomplete="off">
-                    <div class="field">
-                        <label for="key-password">رمز جدید چت‌روم (دست‌کم ۶ کاراکتر)</label>
-                        <div class="input-wrap">
-                            <input id="key-password" class="input" type="password" required minlength="6" dir="ltr" autocomplete="off">
-                            <button type="button" class="icon-btn" data-reveal="key-password" aria-label="نمایش رمز"><svg class="icon"><use href="#i-eye"/></svg></button>
-                        </div>
-                        <p id="key-hint" class="help warn"></p>
-                    </div>
-                    <div class="field">
-                        <label for="key-password2">تکرار رمز</label>
-                        <input id="key-password2" class="input" type="password" required minlength="6" dir="ltr" autocomplete="off">
-                    </div>
-                    <button id="key-generate" type="button" class="btn quiet">ساخت رمز تصادفی</button>
-                    <label class="check"><input type="checkbox" required><span>می‌دونم همه‌ی پیام‌های فعلی این چت‌روم پاک می‌شن.</span></label>
-                    <p class="help mt-2">این رمز رو با رمز حسابت یکی نکن: رمز حساب به سرور فرستاده می‌شه.</p>
-                    <button type="submit" class="btn"><span class="btn-label">ثبت رمز</span><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span></button>
-                </form>
-
                 <p id="gate-status" class="gate-status" role="status"></p>
+            </div>
+        </main>
+    </div>
+
+    <!-- a read-only channel: the time and the weather in Tehran -->
+    <div id="channel" class="gate" hidden>
+        <header class="topbar">
+            <button id="channel-back" type="button" class="btn quiet sm"><svg class="icon sm"><use href="#i-arrow-right"/></svg>گفتگوها</button>
+            <nav>
+                <button type="button" class="icon-btn" data-theme-toggle aria-label="تغییر تم" data-tip="تغییر تم">
+                    <svg class="icon when-dark"><use href="#i-sun"/></svg><svg class="icon when-light"><use href="#i-moon"/></svg>
+                </button>
+            </nav>
+        </header>
+        <main class="gate-body">
+            <div class="home-card channel-card">
+                <h1 class="home-title">ساعت و هوای تهران</h1>
+                <div class="clock-box">
+                    <time id="tehran-clock" class="clock" dir="ltr"></time>
+                    <span id="tehran-date" class="help"></span>
+                </div>
+                <section id="weather-now" class="weather-now" hidden>
+                    <strong id="weather-temp" class="weather-temp"></strong>
+                    <span id="weather-text"></span>
+                    <span id="weather-extra" class="help"></span>
+                </section>
+                <ul id="weather-days" class="weather-days"></ul>
+                <p id="weather-note" class="help" role="status"></p>
+                <p class="help">داده از Open-Meteo می‌آد و سرور اندرون هر ۱۰ دقیقه یه بار می‌گیره؛ مرورگر تو به جای دیگه‌ای وصل نمی‌شه.</p>
             </div>
         </main>
     </div>
@@ -271,6 +270,76 @@
         </dialog>
     </div>
 
+
+    <!-- the passphrase of my account key: private chats and saved messages are locked with it -->
+    <dialog id="account-dialog" class="modal" aria-labelledby="account-title">
+        <form id="account-form" class="modal-body" autocomplete="off">
+            <div class="modal-head"><h2 id="account-title">رمز کلید حساب</h2><button type="button" id="account-x" class="icon-btn small" aria-label="بستن"><svg class="icon sm"><use href="#i-x"/></svg></button></div>
+            <p id="account-setup-text" class="help" hidden>برای پیام خصوصی و پیام‌های ذخیره‌شده یه رمز جدا لازمه. فقط توی مرورگر شما می‌مونه و اگه فراموشش کنید راه بازیابی نداره.</p>
+            <div class="field">
+                <label for="account-pass">رمز کلید حساب</label>
+                <input id="account-pass" class="input" type="password" autocomplete="off" required dir="ltr">
+            </div>
+            <div id="account-again-field" class="field" hidden>
+                <label for="account-pass2">تکرار رمز</label>
+                <input id="account-pass2" class="input" type="password" autocomplete="off" dir="ltr">
+            </div>
+            <p id="account-status" class="gate-status error" role="alert"></p>
+            <div class="modal-actions">
+                <button type="button" id="account-cancel" class="btn quiet">انصراف</button>
+                <button id="account-submit" type="submit" class="btn">باز کردن</button>
+            </div>
+        </form>
+    </dialog>
+
+    <!-- a new group: its name and its people; the key is made and locked for each of them in the browser -->
+    <dialog id="group-dialog" class="modal" aria-labelledby="group-dialog-title">
+        <form id="group-form" class="modal-body" autocomplete="off">
+            <div class="modal-head"><h2 id="group-dialog-title">گروه جدید</h2><button type="button" id="group-x" class="icon-btn small" aria-label="بستن"><svg class="icon sm"><use href="#i-x"/></svg></button></div>
+            <div class="field">
+                <label for="group-name">نام گروه</label>
+                <input id="group-name" class="input" maxlength="60" required autocomplete="off">
+            </div>
+            <div class="field">
+                <span class="label">اعضا</span>
+                <ul id="group-people" class="people pick-list"></ul>
+                <p class="help">فقط کسانی که رمز کلید حساب ساخته‌ن قابل انتخابن. این گروه رمز جدا نداره؛ کلیدش برای هر عضو جدا قفل می‌شه.</p>
+            </div>
+            <p id="group-status" class="gate-status error" role="alert"></p>
+            <div class="modal-actions">
+                <button type="button" id="group-cancel" class="btn quiet">انصراف</button>
+                <button id="group-submit" type="submit" class="btn">ساخت گروه</button>
+            </div>
+        </form>
+    </dialog>
+
+    <!-- everyone in the app, and requests for private chats -->
+    <div id="people-sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="people-sheet-title" hidden>
+        <div class="sheet-scrim" data-close-sheet></div>
+        <section class="sheet-panel">
+            <header class="sheet-head">
+                <button type="button" class="icon-btn" data-close-sheet aria-label="بستن"><svg class="icon"><use href="#i-x"/></svg></button>
+                <h2 id="people-sheet-title">افراد</h2>
+            </header>
+            <div class="sheet-body">
+                <div class="field">
+                    <label for="people-search">جستجوی نام کاربری</label>
+                    <input id="people-search" class="input" dir="ltr" autocomplete="off" spellcheck="false">
+                </div>
+                <section id="requests-section" class="rail-section" hidden>
+                    <h2 class="rail-title"><span>درخواست‌های گفتگو</span></h2>
+                    <ul id="requests-list" class="members"></ul>
+                </section>
+                <section class="rail-section">
+                    <h2 class="rail-title"><span>همه</span><span id="people-total"></span></h2>
+                    <ul id="people-list" class="members"></ul>
+                    <p id="people-none" class="help" hidden>کسی پیدا نشد.</p>
+                    <p class="help mt-2">برای پیام خصوصی اول باید درخواست بدی. وقتی طرف قبول کنه، گفتگو شروع می‌شه.</p>
+                </section>
+            </div>
+        </section>
+    </div>
+
     <!-- settings of the signed-in person (opens from the list and from the room) -->
     <div id="user-sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="user-sheet-title" hidden>
         <div class="sheet-scrim" data-close-sheet></div>
@@ -283,6 +352,10 @@
                 <div class="sheet-hero">
                     <span id="sheet-me-avatar" class="avatar big"></span>
                     <strong id="sheet-me-name" class="hero-name"></strong>
+                    <div class="hero-actions">
+                        <label class="btn quiet sm file-btn"><svg class="icon sm"><use href="#i-image"/></svg>انتخاب عکس<input id="avatar-file" type="file" accept="image/*" hidden></label>
+                        <button id="avatar-clear" type="button" class="btn quiet sm">حذف عکس</button>
+                    </div>
                 </div>
                 <div class="room-card">
                     <div class="field">
@@ -304,6 +377,27 @@
                         <p id="install-ios" class="help" hidden>روی آیفون: دکمه‌ی Share رو بزن و «Add to Home Screen» رو انتخاب کن.</p>
                     </div>
                 </div>
+                <section id="admin-panel" class="room-card" hidden>
+                    <h2 class="rail-title"><span>مدیر سایت</span></h2>
+                    <details id="people-details">
+                        <summary class="text-btn pointer">اعضا و دعوت</summary>
+                        <p id="people-count" class="help my-2"></p>
+                        <ul id="people" class="people"></ul>
+                        <div id="invite-fresh" class="invite-fresh" hidden>
+                            <p class="help">کد دعوت (فقط همین یک بار نشون داده می‌شه):</p>
+                            <code id="invite-code" dir="ltr"></code>
+                            <button id="invite-copy" type="button" class="btn quiet sm">کپی</button>
+                        </div>
+                        <ul id="invites" class="people"></ul>
+                        <button id="invite-make" type="button" class="btn quiet sm">ساخت کد دعوت (۴۸ ساعته)</button>
+                        <p class="help my-2">غیرفعال کردن یه عضو جلوی ورودش رو می‌گیره. چت‌هایی که اون عضو توشونه همچنان کلیدش رو دارن؛ مدیر هر گروه می‌تونه اون رو از گروه حذف کنه تا کلید عوض بشه.</p>
+                    </details>
+                    <details id="backup-details">
+                        <summary class="text-btn pointer">پشتیبان‌گیری</summary>
+                        <p class="help my-2">یه فایل JSON از همه‌چیز (پیام‌ها همچنان رمزشده‌ان). چون شامل هش رمز حساب‌هاست، جایی امن نگهش دار و برای کسی نفرست.</p>
+                        <form method="post" action="{% url 'chat:backup' %}">{% csrf_token %}<button type="submit" class="btn quiet sm">دانلود فایل پشتیبان</button></form>
+                    </details>
+                </section>
                 <ul class="setting-list">
                     <li><button type="button" class="setting-row" data-theme-toggle><svg class="icon when-dark"><use href="#i-sun"/></svg><svg class="icon when-light"><use href="#i-moon"/></svg><span>تغییر تم</span></button></li>
                     <li><a class="setting-row" href="{% url 'accounts:password_change' %}"><svg class="icon"><use href="#i-key-round"/></svg><span>رمز حساب</span></a></li>
@@ -320,7 +414,7 @@
         <section class="sheet-panel">
             <header class="sheet-head">
                 <button type="button" class="icon-btn" data-close-sheet aria-label="بستن"><svg class="icon"><use href="#i-x"/></svg></button>
-                <h2>اطلاعات گروه</h2>
+                <h2 id="group-sheet-title">اطلاعات گروه</h2>
             </header>
             <div class="sheet-body">
                 <div class="sheet-hero">
@@ -335,80 +429,56 @@
                     <p class="help mt-2">سرور وضعیت آنلاین یا «دیده‌شد» نگه نمی‌داره، تا ردپایی از رفت‌وآمد شما نمونه.</p>
                 </section>
 
+                <section id="add-panel" class="rail-section" hidden>
+                    <details id="add-details">
+                        <summary class="text-btn pointer">افزودن عضو</summary>
+                        <p class="help my-2">فقط کسانی که رمز کلید حساب ساخته‌ن اضافه می‌شن. کلید گروه برای هر کدوم جدا قفل می‌شه.</p>
+                        <ul id="add-list" class="people"></ul>
+                    </details>
+                </section>
+
                 <section id="owner-panel" class="rail-section" hidden>
                     <h2 class="rail-title"><span>تنظیمات مدیر گروه</span></h2>
                     <div class="room-card">
                         <details id="room-details">
-                            <summary class="text-btn pointer">نام و عکس این چت‌روم</summary>
+                            <summary class="text-btn pointer">نام و عکس گروه</summary>
                             <div class="field mt-2">
-                                <label for="room-name-input">نام چت‌روم (این یکی برای سرور خوانایه)</label>
+                                <label for="room-name-input">نام گروه (این یکی برای سرور خوانایه)</label>
                                 <div class="color-row">
                                     <input id="room-name-input" class="input" maxlength="60" autocomplete="off">
                                     <button id="room-name-save" type="button" class="btn quiet sm">ذخیره</button>
                                 </div>
                             </div>
                             <div class="field">
-                                <span class="label">عکس چت‌روم (رمزشده)</span>
+                                <span class="label">عکس گروه (رمزشده)</span>
                                 <div class="color-row">
                                     <label class="btn quiet sm file-btn"><svg class="icon sm"><use href="#i-image"/></svg>انتخاب عکس<input id="photo-file" type="file" accept="image/*" hidden></label>
                                     <button id="photo-clear" type="button" class="btn quiet sm">حذف عکس</button>
                                 </div>
-                                <p class="help">عکس توی مرورگر کوچیک و با کلید چت‌روم رمز می‌شه؛ سرور فقط یه متن رمزشده می‌بینه.</p>
+                                <p class="help">عکس توی مرورگر کوچیک و با کلید گروه رمز می‌شه؛ سرور فقط یه متن رمزشده می‌بینه.</p>
                             </div>
                         </details>
                         <div class="field">
                             <span class="label" id="retention-label">مدت نگهداری پیام‌ها</span>
                             <div id="retention" class="seg" role="radiogroup" aria-labelledby="retention-label"></div>
                         </div>
-                        <details id="people-details">
-                            <summary class="text-btn pointer">اعضا و دعوت</summary>
-                            <p id="people-count" class="help my-2"></p>
-                            <ul id="people" class="people"></ul>
-                            <div id="invite-fresh" class="invite-fresh" hidden>
-                                <p class="help">کد دعوت (فقط همین یک بار نشون داده می‌شه):</p>
-                                <code id="invite-code" dir="ltr"></code>
-                                <button id="invite-copy" type="button" class="btn quiet sm">کپی</button>
-                            </div>
-                            <ul id="invites" class="people"></ul>
-                            <button id="invite-make" type="button" class="btn quiet sm">ساخت کد دعوت (۴۸ ساعته)</button>
-                            <p class="help my-2">غیرفعال کردن یه عضو جلوی ورودش رو می‌گیره ولی رمز چت‌رومش رو می‌دونه: بعدش رمز چت‌روم رو هم عوض کن.</p>
-                        </details>
-                        <details id="members-details">
-                            <summary class="text-btn pointer">اعضای این چت‌روم</summary>
-                            <p class="help my-2">فقط تیک‌خورده‌ها این چت‌روم رو توی لیستشون می‌بینن.</p>
-                            <ul id="room-members" class="people"></ul>
-                            <button id="room-members-save" type="button" class="btn quiet sm">ذخیره‌ی اعضا</button>
-                        </details>
-                        <details id="rooms-details">
-                            <summary class="text-btn pointer">چت‌روم جدید یا حذف</summary>
+                        <details id="delete-details">
+                            <summary class="text-btn pointer">حذف گروه</summary>
                             <div class="field mt-2">
-                                <label for="new-room-name">نام چت‌روم جدید</label>
-                                <div class="color-row">
-                                    <input id="new-room-name" class="input" maxlength="60" autocomplete="off">
-                                    <button id="new-room-make" type="button" class="btn quiet sm">بساز</button>
-                                </div>
-                                <p class="help">همه‌ی اعضای فعال توش اضافه می‌شن؛ بعدش می‌تونی کم و زیادشون کنی. رمزش رو بعد از ساخت تعیین می‌کنی.</p>
-                            </div>
-                            <div class="field">
-                                <label for="delete-room-confirm">حذف همین چت‌روم (نامش رو بنویس)</label>
+                                <label for="delete-room-confirm">نام گروه رو بنویس</label>
                                 <div class="color-row">
                                     <input id="delete-room-confirm" class="input" autocomplete="off">
                                     <button id="delete-room-btn" type="button" class="btn danger sm">حذف</button>
                                 </div>
-                                <p class="help">همه‌ی پیام‌های این چت‌روم برای همیشه پاک می‌شن.</p>
+                                <p class="help">همه‌ی پیام‌های گروه برای همیشه پاک می‌شن.</p>
                             </div>
                         </details>
-                        <details id="backup-details">
-                            <summary class="text-btn pointer">پشتیبان‌گیری</summary>
-                            <p class="help my-2">یه فایل JSON از همه‌چیز (پیام‌ها همچنان رمزشده‌ان). چون شامل هش رمز حساب‌هاست، جایی امن نگهش دار و برای کسی نفرست.</p>
-                            <form method="post" action="{% url 'chat:backup' %}">{% csrf_token %}<button type="submit" class="btn quiet sm">دانلود فایل پشتیبان</button></form>
-                        </details>
-                        <details id="key-details">
-                            <summary class="text-btn pointer">عوض کردن رمز چت‌روم</summary>
-                            <p class="help my-2">وقتی کسی از گروه بیرون می‌ره این کار رو بکن. همه‌ی پیام‌های قبلی این چت‌روم و عکسش پاک می‌شن.</p>
-                            <div id="key-slot"></div>
-                        </details>
                     </div>
+                </section>
+
+                <section id="leave-panel" class="rail-section" hidden>
+                    <button id="leave-btn" type="button" class="btn danger quiet sm"><svg class="icon sm mirror"><use href="#i-log-out"/></svg>خروج از گروه</button>
+                    <p class="help mt-2">بعد از خروج دیگه به پیام‌های گروه دسترسی نداری.</p>
                 </section>
 
             </div>

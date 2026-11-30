@@ -1973,3 +1973,64 @@ a.text-btn, a.setting-row { text-decoration: none; }
     .sheet-panel, .sheet-scrim { animation: none; }
     .head-info, .room-link, .me-btn, .setting-row, .setting-row::before { transition: none; }
 }
+
+/* private chats and saved messages */
+.room-item .room-avatar { flex: none; width: 44px; height: 44px; font-size: 1.1rem; }
+.members li > .icon-btn { margin-inline-start: auto; flex: none; color: var(--ink-3); }
+@media (hover: hover) { .members li > .icon-btn:hover { color: var(--firuzeh); } }
+.room-mark.is-person { background: transparent; }
+.room-mark.is-person .avatar { width: 100%; height: 100%; font-size: 1.1rem; }
+.room-mark.big.is-person .avatar { font-size: 2.2rem; }
+
+/* profile photos fill the round avatar */
+.avatar { overflow: hidden; }
+.avatar-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.hero-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s2); margin-top: var(--s2); }
+
+/* signup: steps, invite code, show/hide password */
+.steps { list-style: none; display: grid; gap: var(--s2); margin: 0 0 var(--s4); padding: 0; font-size: var(--fs-sm); color: var(--ink-2); }
+.steps li { display: flex; align-items: center; gap: var(--s3); }
+.steps li span {
+    display: grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: 50%;
+    background: color-mix(in srgb, var(--firuzeh) 16%, transparent); color: var(--firuzeh); font-weight: 700; font-size: var(--fs-xs);
+}
+.auth-card input[name="invite_code"] { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: 0.08em; text-align: center; }
+.pw-wrap { position: relative; display: block; }
+.pw-wrap input { padding-inline-end: 44px; }
+.pw-toggle {
+    position: absolute; inset-block: 0; inset-inline-end: 4px; width: 40px; display: grid; place-items: center;
+    background: none; border: 0; color: var(--ink-3); cursor: pointer; border-radius: var(--r-sm, 8px);
+}
+.pw-toggle:hover, .pw-toggle:focus-visible { color: var(--ink); }
+
+/* home head, people and group pickers */
+.home-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); flex-wrap: wrap; margin-bottom: var(--s4); }
+.home-head .home-title { margin: 0; }
+.home-actions { display: flex; gap: var(--s2); flex-wrap: wrap; }
+.home-actions .badge { margin-inline-start: var(--s2); }
+.pick-list { max-height: 220px; overflow: auto; }
+#requests-list .text-btn, #people-list .text-btn, #add-list .text-btn { margin-inline-start: auto; }
+#people-list li, #requests-list li { display: flex; align-items: center; gap: var(--s3); }
+#people-list li > .text-btn:nth-of-type(2), #requests-list li > .text-btn:nth-of-type(2) { margin-inline-start: var(--s2); }
+
+/* channel: time and weather */
+.clock-box { display: grid; justify-items: center; gap: var(--s1); margin: var(--s4) 0; }
+.clock { font-size: 3rem; font-weight: 700; letter-spacing: 0.04em; font-variant-numeric: tabular-nums; }
+.weather-now { display: grid; justify-items: center; gap: var(--s1); margin-bottom: var(--s4); text-align: center; }
+.weather-temp { font-size: 2.5rem; }
+.weather-days { list-style: none; margin: 0 0 var(--s3); padding: 0; display: grid; gap: var(--s2); }
+.weather-days li { display: grid; grid-template-columns: 1fr 1fr auto; gap: var(--s3); padding: var(--s3); border-radius: var(--r-md, 12px); background: color-mix(in srgb, var(--ink) 5%, transparent); }
+
+/* Installed app on Android: some phones (Samsung's 3-button bar) draw the app under the system buttons
+   without reporting a safe area, so the message box keeps a minimum gap above them. iPhones report
+   the real inset and keep it. */
+@media (display-mode: standalone) and (pointer: coarse) {
+    .composer { padding-bottom: max(var(--s3), env(safe-area-inset-bottom), 56px); }
+    .gate-body, .sheet-body { padding-bottom: max(var(--s6), env(safe-area-inset-bottom), 64px); }
+}
+@supports (-webkit-touch-callout: none) {
+    @media (display-mode: standalone) {
+        .composer { padding-bottom: max(var(--s3), env(safe-area-inset-bottom)); }
+        .gate-body, .sheet-body { padding-bottom: max(var(--s6), env(safe-area-inset-bottom)); }
+    }
+}

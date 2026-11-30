@@ -17,7 +17,7 @@ from accounts.invites import hash_code
 from accounts.models import Invite, User
 
 from . import models
-from .models import Message, Room, RoomKey
+from .models import AccountKey, ChatRequest, KeyShare, MemberPhoto, Message, Room, RoomKey
 
 PASSWORD = "a-long-Test-passphrase-42"
 ROOMS = reverse("chat:api_rooms")
@@ -34,6 +34,10 @@ def b64(n):
     return base64.b64encode(os.urandom(n)).decode()
 
 
+def share(name):
+    return {"username": name, "iv": b64(12), "ciphertext": b64(48)}
+
+
 def key_payload(**extra):
     return {"salt": b64(16), "iterations": 600_000, "check_iv": b64(12),
             "check_ciphertext": b64(48), **extra}
@@ -48,7 +52,7 @@ class RoomTestCase(TestCase):
         self.owner = User.objects.create_user("owner", PASSWORD, is_staff=True)
         self.ali = User.objects.create_user("ali", PASSWORD)
         self.bob = User.objects.create_user("bob", PASSWORD)
-        self.room = Room.objects.create(name="main", retention_days=7)
+        self.room = Room.objects.create(name="main", retention_days=7, owner=self.owner)
         self.room.members.set([self.owner, self.ali])      # bob is not a member
         self.key = RoomKey.objects.create(room=self.room, **key_payload())
         self.client.force_login(self.ali)
@@ -180,23 +184,38 @@ class ChatApiTests(RoomTestCase):
             self.assertEqual(self.client.get(self.messages).status_code, 200)
         self.assertEqual(self.client.get(self.messages).status_code, 429)
 
-    def test_only_staff_sets_room_key(self):
-        self.assertEqual(self.post_json(self.key_url, key_payload()).status_code, 403)
+    def test_only_the_group_owner_sets_a_new_key(self):
+        proof = {"check_iv": b64(12), "check_ciphertext": b64(48)}
+        payload = {**proof, "shares": [share("owner"), share("ali")]}
+        self.assertEqual(self.post_json(self.key_url, payload).status_code, 403)
 
-    def test_new_room_key_clears_messages_and_photo(self):
+    def test_new_group_key_clears_messages_and_photo(self):
+        for user in (self.owner, self.ali):
+            AccountKey.objects.create(user=user, **account_key_payload(public_key=b64(65)))
         self.send()
         Room.objects.filter(pk=self.room.pk).update(photo_iv=b64(12), photo_ciphertext=b64(100))
-        response = self.post_json(self.key_url, key_payload(), client=self.as_owner())
+        payload = {"check_iv": b64(12), "check_ciphertext": b64(48), "shares": [share("owner"), share("ali")]}
+        response = self.post_json(self.key_url, payload, client=self.as_owner())
         self.assertEqual(response.status_code, 201)
         self.assertEqual(Message.objects.count(), 0)
         self.assertEqual(RoomKey.objects.filter(room=self.room).count(), 1)
         self.room.refresh_from_db()
         self.assertEqual(self.room.photo_ciphertext, "")
-        self.assertEqual(self.client.get(self.key_url).json()["key_id"], response.json()["key_id"])
+        mine = self.as_owner().get(self.key_url).json()
+        self.assertEqual((mine["key_id"], mine["share"]["from"]), (response.json()["key_id"], "owner"))
 
-    def test_room_key_rejects_weak_iterations(self):
-        response = self.post_json(self.key_url, key_payload(iterations=1000), client=self.as_owner())
-        self.assertEqual(response.status_code, 400)
+    def test_new_key_needs_one_share_per_remaining_member(self):
+        for user in (self.owner, self.ali):
+            AccountKey.objects.create(user=user, **account_key_payload(public_key=b64(65)))
+        proof = {"check_iv": b64(12), "check_ciphertext": b64(48)}
+        owner = self.as_owner()
+        for shares in ([share("owner")], [share("owner"), share("ali"), share("bob")], [share("owner"), share("owner")]):
+            self.assertEqual(self.post_json(self.key_url, {**proof, "shares": shares}, client=owner).status_code, 400)
+        # removing ali: only the owner is left to lock the key for
+        removed = self.post_json(self.key_url, {**proof, "shares": [share("owner")], "remove": ["ali"]}, client=owner)
+        self.assertEqual(removed.status_code, 201)
+        self.assertEqual(set(self.room.members.all()), {self.owner})
+        self.assertEqual(self.client.get(self.messages).status_code, 404)
 
     def test_secure_delete_is_on(self):
         with connection.cursor() as cursor:
@@ -381,37 +400,12 @@ class OwnerToolsTests(RoomTestCase):
     def test_owner_account_is_protected(self):
         self.assertEqual(self.act({"action": "deactivate", "id": self.owner.id}).status_code, 400)
 
-    def test_create_room_with_members_and_owner_always_in(self):
-        response = self.act({"action": "create_room", "name": "فامیل", "members": [self.bob.id]})
-        self.assertEqual(response.status_code, 200)
-        room = Room.objects.get(name="فامیل")
-        self.assertEqual(response.json()["room"], room.id)
-        self.assertEqual(set(room.members.all()), {self.bob, self.owner})
-        self.assertEqual(self.act({"action": "create_room", "name": "", "members": []}).status_code, 400)
-        self.assertEqual(self.act({"action": "create_room", "name": "x", "members": "all"}).status_code, 400)
-        with override_settings(MAX_ROOMS=2):
-            self.assertEqual(self.act({"action": "create_room", "name": "y", "members": []}).status_code, 400)
-
-    def test_set_members(self):
-        self.assertEqual(self.act({"action": "set_members", "room": self.room.id, "members": [self.bob.id]}).status_code, 200)
-        self.assertEqual(set(self.room.members.all()), {self.bob, self.owner})     # ali removed, owner stays
-        self.client.force_login(self.ali)
-        self.assertEqual(self.client.get(self.messages).status_code, 404)
-        self.assertEqual(self.act({"action": "set_members", "room": 999, "members": []}, client=self.as_owner()).status_code, 404)
-
-    def test_delete_room_needs_its_name_and_keeps_the_last(self):
-        other = Room.objects.create(name="spare")
-        Message.objects.create(room=other, sender=self.owner, iv=b64(12), ciphertext=b64(272))
-        self.assertEqual(self.act({"action": "delete_room", "room": other.id, "confirm": "nope"}).status_code, 400)
-        self.assertEqual(self.act({"action": "delete_room", "room": other.id, "confirm": "spare"}).status_code, 200)
-        self.assertFalse(Room.objects.filter(pk=other.pk).exists())
-        self.assertEqual(Message.objects.count(), 0)
-        self.assertEqual(self.act({"action": "delete_room", "room": self.room.id, "confirm": "main"}).status_code, 400)
-
     def test_backup_restore_roundtrip(self):
         User.objects.filter(pk=self.ali.pk).update(color="#abcdef")
         self.room.auto_join = True
         self.room.save()
+        KeyShare.objects.create(key=self.key, user=self.ali, sender=self.owner, iv=b64(12), ciphertext=b64(48))
+        ChatRequest.objects.create(sender=self.ali, receiver=self.bob)
         other = Room.objects.create(name="second")
         other.members.set([self.owner])
         m1 = Message.objects.create(room=self.room, sender=self.ali, iv=b64(12), ciphertext=b64(272))
@@ -438,6 +432,9 @@ class OwnerToolsTests(RoomTestCase):
         self.assertEqual({u.username for u in main.members.all()}, {"owner", "ali"})
         self.assertEqual(RoomKey.objects.filter(room=main).count(), 1)
         self.assertEqual(RoomKey.objects.filter(room=Room.objects.get(name="second")).count(), 0)
+        self.assertEqual(main.owner.username, "owner")
+        self.assertEqual(KeyShare.objects.get().user.username, "ali")
+        self.assertEqual(ChatRequest.objects.get().receiver.username, "bob")
         os.unlink(handle.name)
 
     def test_backup_needs_post(self):
@@ -467,3 +464,393 @@ class PwaTests(RoomTestCase):
         self.assertIn("require-trusted-types-for 'script'", policy)
         self.assertIn("manifest-src 'self'", policy)
         self.assertNotIn("unsafe-inline", policy)
+
+
+def account_key_payload(**over):
+    return {"public_key": b64(65), "salt": b64(16), "iterations": 600000, "wrap_iv": b64(12),
+            "wrapped_private": b64(170), **over}
+
+
+class PrivateHelpers(RoomTestCase):
+    """Shared set-up for the tests about accounts keys, private chats and groups."""
+
+    def setUp(self):
+        super().setUp()
+        self.account_url = reverse("chat:api_account_key")
+        self.dm_url = reverse("chat:api_dm")
+        self.saved_url = reverse("chat:api_saved")
+        self.requests_url = reverse("chat:api_requests")
+        self.people_url = reverse("chat:api_people")
+        self.groups_url = reverse("chat:api_groups")
+
+    def ask(self, action, username, client=None):
+        return self.post_json(self.requests_url, {"action": action, "username": username}, client=client)
+
+    def new_dm(self):
+        """ali asks owner, owner accepts: the id of their private chat."""
+        self.ask("send", "owner")
+        return self.ask("accept", "ali", client=self.as_owner()).json()["id"]
+
+    def give_keys(self, *users):
+        for user in users:
+            AccountKey.objects.get_or_create(user=user, defaults=account_key_payload(public_key=b64(65)))
+
+
+class PrivateChatTests(PrivateHelpers):
+    """Account keys, private chats (two people), saved messages and profile photos."""
+
+    # --- account key
+    def test_account_key_is_made_once(self):
+        self.assertEqual(self.client.get(self.account_url).json(), {"exists": False})
+        made = self.post_json(self.account_url, account_key_payload())
+        self.assertEqual(made.status_code, 201)
+        self.assertEqual(self.client.get(self.account_url).json()["public_key"], made.json()["public_key"])
+        # a second key would orphan every private chat
+        self.assertEqual(self.post_json(self.account_url, account_key_payload()).status_code, 409)
+
+    def test_account_key_is_validated_and_private(self):
+        for bad in (account_key_payload(public_key=b64(33)), account_key_payload(iterations=10),
+                    account_key_payload(wrap_iv=b64(8)), account_key_payload(wrapped_private=b64(400))):
+            self.assertEqual(self.post_json(self.account_url, bad).status_code, 400, bad)
+        self.post_json(self.account_url, account_key_payload())
+        # the locked private key is only handed to its owner
+        other = Client()
+        other.force_login(self.owner)
+        self.assertEqual(other.get(self.account_url).json(), {"exists": False})
+        self.assertEqual(Client().get(self.account_url).status_code, 401)
+
+    def test_every_member_can_read_a_public_key(self):
+        AccountKey.objects.create(user=self.bob, **account_key_payload(public_key=b64(65)))
+        found = self.client.get(reverse("chat:api_user_key"), {"username": "bob"})
+        self.assertEqual(found.status_code, 200)
+        self.assertTrue(found.json()["public_key"])
+        self.assertEqual(self.client.get(reverse("chat:api_user_key"), {"username": "owner"}).json()["public_key"], None)
+        self.assertEqual(self.client.get(reverse("chat:api_user_key"), {"username": "nobody"}).status_code, 404)
+        self.assertEqual(Client().get(reverse("chat:api_user_key"), {"username": "bob"}).status_code, 401)
+
+    # --- private chats
+    def test_a_private_chat_starts_when_the_request_is_accepted(self):
+        self.assertEqual(self.post_json(self.dm_url, {"username": "owner"}).status_code, 404)    # no request yet
+        self.assertEqual(self.ask("send", "owner").status_code, 201)
+        self.assertEqual(self.ask("send", "owner").status_code, 201)       # asking twice changes nothing
+        self.assertEqual(ChatRequest.objects.count(), 1)
+        self.assertEqual(self.post_json(self.dm_url, {"username": "owner"}).status_code, 404)    # not accepted yet
+        incoming = self.as_owner().get(ROOMS).json()["requests"]
+        self.assertEqual(incoming, {"incoming": ["ali"], "outgoing": []})
+        self.assertEqual(self.client.get(ROOMS).json()["requests"], {"incoming": [], "outgoing": ["owner"]})
+        # the one who asked cannot accept their own request
+        self.assertEqual(self.ask("accept", "owner").status_code, 404)
+        made = self.ask("accept", "ali", client=self.as_owner())
+        self.assertEqual(made.status_code, 201)
+        self.assertEqual(made.json()["name"], "ali")
+        self.assertFalse(ChatRequest.objects.exists())
+        opened = self.post_json(self.dm_url, {"username": "owner"})
+        self.assertEqual((opened.status_code, opened.json()["id"], opened.json()["name"]), (200, made.json()["id"], "owner"))
+        room = Room.objects.get(id=made.json()["id"])
+        self.assertEqual((room.kind, room.retention_days), ("dm", Room.DM_RETENTION_DAYS))
+        self.assertEqual(set(room.members.all()), {self.ali, self.owner})
+        # asking again once there is a chat just returns it
+        self.assertEqual(self.ask("send", "owner").json()["id"], room.id)
+
+    def test_declined_and_cancelled_requests_leave_no_chat(self):
+        self.ask("send", "owner")
+        self.assertEqual(self.ask("decline", "ali", client=self.as_owner()).status_code, 200)
+        self.assertFalse(ChatRequest.objects.exists())
+        self.ask("send", "owner")
+        self.assertEqual(self.ask("cancel", "owner").status_code, 200)
+        self.assertFalse(ChatRequest.objects.exists())
+        self.assertFalse(Room.objects.filter(kind="dm").exists())
+
+    def test_both_asking_at_once_starts_the_chat(self):
+        self.ask("send", "owner")
+        made = self.ask("send", "ali", client=self.as_owner())
+        self.assertEqual(made.status_code, 201)
+        self.assertEqual(Room.objects.filter(kind="dm").count(), 1)
+        self.assertFalse(ChatRequest.objects.exists())
+
+    def test_requests_are_checked(self):
+        self.assertEqual(self.ask("send", "ali").status_code, 404)        # yourself
+        self.assertEqual(self.ask("send", "ghost").status_code, 404)
+        self.assertEqual(self.post_json(self.requests_url, {"action": "x", "username": "bob"}).status_code, 400)
+        User.objects.filter(pk=self.bob.pk).update(is_active=False)
+        self.assertEqual(self.ask("send", "bob").status_code, 404)
+
+    def test_too_many_open_requests(self):
+        for i in range(10):
+            User.objects.create_user(f"u{i}", PASSWORD)
+            self.assertEqual(self.ask("send", f"u{i}").status_code, 201)
+        User.objects.create_user("last", PASSWORD)
+        self.assertEqual(self.ask("send", "last").status_code, 429)
+
+    def test_people_directory_shows_where_i_stand(self):
+        self.give_keys(self.owner)
+        data = {p["username"]: p for p in self.client.get(self.people_url).json()["people"]}
+        self.assertEqual(set(data), {"owner", "bob"})                     # not me
+        self.assertEqual((data["owner"]["state"], data["owner"]["has_key"], data["bob"]["has_key"]), ("none", True, False))
+        self.ask("send", "bob")
+        self.ask("send", "ali", client=self.as_owner())
+        data = {p["username"]: p["state"] for p in self.client.get(self.people_url).json()["people"]}
+        self.assertEqual(data, {"owner": "received", "bob": "sent"})
+        room_id = self.ask("accept", "owner")
+        chat = {p["username"]: p for p in self.client.get(self.people_url).json()["people"]}["owner"]
+        self.assertEqual((chat["state"], chat["room"]), ("chat", room_id.json()["id"]))
+        self.assertEqual(Client().get(self.people_url).status_code, 401)
+
+    def test_dm_key_proof_is_stored_once_and_messages_work(self):
+        room = Room.objects.get(id=self.new_dm())
+        key_url = url("api_room_key", room)
+        self.assertIsNone(self.client.get(key_url).json()["key_id"])
+        proof = {"check_iv": b64(12), "check_ciphertext": b64(40)}
+        first = self.post_json(key_url, proof)
+        self.assertEqual(first.status_code, 201)
+        # the other person opening it at the same moment must not replace the proof
+        second = self.post_json(key_url, {"check_iv": b64(12), "check_ciphertext": b64(41)}, client=self.as_owner())
+        self.assertEqual((second.status_code, second.json()["key_id"]), (200, first.json()["key_id"]))
+        sent = self.post_json(url("api_messages", room), {
+            "key_id": first.json()["key_id"], "iv": b64(12), "ciphertext": b64(272)})
+        self.assertEqual(sent.status_code, 201)
+        # "rekey" (someone's key pair changed) starts the chat over and drops the old messages
+        again = self.post_json(key_url, {**proof, "rekey": True})
+        self.assertEqual(again.status_code, 201)
+        self.assertEqual(Message.objects.filter(room=room).count(), 0)
+
+    def test_outsiders_cannot_touch_a_private_chat(self):
+        room = Room.objects.get(id=self.new_dm())
+        intruder = Client()
+        intruder.force_login(self.bob)
+        for name in ("api_messages", "api_room_key", "api_settings", "api_member_photos"):
+            self.assertEqual(intruder.get(url(name, room)).status_code, 404, name)
+
+    def test_private_chats_are_not_group_settings(self):
+        room = Room.objects.get(id=self.new_dm())
+        owner = self.as_owner()
+        settings_url = url("api_settings", room)
+        data = owner.get(settings_url).json()
+        self.assertEqual((data["kind"], data["name"], data["can_edit"]), ("dm", "ali", False))
+        self.assertEqual(self.post_json(settings_url, {"name": "x"}, client=owner).status_code, 403)
+        self.assertEqual(self.post_json(url("api_photo", room), {"clear": True}, client=owner).status_code, 403)
+
+    def test_rooms_list_names_and_kinds(self):
+        dm_id = self.new_dm()
+        saved_id = self.post_json(self.saved_url, {}).json()["id"]
+        rows = {r["id"]: r for r in self.client.get(ROOMS).json()["rooms"]}
+        self.assertEqual((rows[dm_id]["kind"], rows[dm_id]["name"]), ("dm", "owner"))
+        self.assertEqual((rows[saved_id]["kind"], rows[saved_id]["name"]), ("saved", Room.SAVED_NAME))
+        self.assertEqual(rows[self.room.id]["kind"], "group")
+        # the owner sees the other side's name, and never somebody else's chat
+        theirs = {r["id"]: r["name"] for r in self.as_owner().get(ROOMS).json()["rooms"]}
+        self.assertEqual(theirs[dm_id], "ali")
+        self.assertNotIn(saved_id, theirs)
+
+    def test_owner_tools_do_not_manage_groups(self):
+        self.new_dm()
+        data = self.as_owner().get(reverse("chat:api_owner")).json()
+        self.assertNotIn("rooms", data)
+        for action in ("create_room", "set_members", "delete_room"):
+            self.assertEqual(self.post_json(reverse("chat:api_owner"), {"action": action}, client=self.as_owner()).status_code, 400)
+
+    # --- saved messages
+    def test_saved_messages_are_mine_alone(self):
+        made = self.post_json(self.saved_url, {})
+        self.assertEqual(made.status_code, 201)
+        self.assertEqual(self.post_json(self.saved_url, {}).json()["id"], made.json()["id"])
+        room = Room.objects.get(id=made.json()["id"])
+        self.assertEqual((room.kind, room.retention_days), ("saved", None))      # never expires
+        self.assertEqual(list(room.members.all()), [self.ali])
+        other = self.post_json(self.saved_url, {}, client=self.as_owner())
+        self.assertNotEqual(other.json()["id"], made.json()["id"])
+
+    # --- profile photos
+    def test_member_photo_roundtrip(self):
+        address = url("api_member_photos", self.room)
+        mine = {"key_id": self.key.id, "iv": b64(12), "ciphertext": b64(2000)}
+        self.assertEqual(self.post_json(address, mine).status_code, 201)
+        self.assertEqual(self.post_json(address, {**mine, "iv": b64(12)}).status_code, 201)   # replaced, still one row
+        self.assertEqual(MemberPhoto.objects.filter(room=self.room).count(), 1)
+        got = self.as_owner().get(address).json()
+        self.assertEqual([p["username"] for p in got["photos"]], ["ali"])
+        tags = {m["username"]: m["photo_tag"] for m in self.client.get(self.settings_url).json()["members"]}
+        self.assertTrue(tags["ali"])
+        self.assertEqual(tags["owner"], "")
+        self.assertEqual(self.post_json(address, {"clear": True}).status_code, 200)
+        self.assertEqual(MemberPhoto.objects.filter(room=self.room).count(), 0)
+
+    def test_member_photo_is_checked(self):
+        address = url("api_member_photos", self.room)
+        ok = {"key_id": self.key.id, "iv": b64(12), "ciphertext": b64(2000)}
+        self.assertEqual(self.post_json(address, {**ok, "key_id": self.key.id + 99}).status_code, 409)
+        self.assertEqual(self.post_json(address, {**ok, "ciphertext": b64(40000)}).status_code, 400)
+        self.assertEqual(self.post_json(address, {**ok, "iv": b64(5)}).status_code, 400)
+
+    def test_new_group_key_drops_profile_photos(self):
+        self.give_keys(self.owner, self.ali)
+        MemberPhoto.objects.create(room=self.room, user=self.ali, iv=b64(12), ciphertext=b64(100))
+        payload = {"check_iv": b64(12), "check_ciphertext": b64(48), "shares": [share("owner"), share("ali")]}
+        reset = self.post_json(self.key_url, payload, client=self.as_owner())
+        self.assertEqual(reset.status_code, 201)
+        self.assertEqual(MemberPhoto.objects.filter(room=self.room).count(), 0)
+
+    def test_backup_restores_private_chats_keys_and_photos(self):
+        AccountKey.objects.create(user=self.ali, **account_key_payload())
+        dm_id = self.new_dm()
+        MemberPhoto.objects.create(room=self.room, user=self.ali, iv=b64(12), ciphertext=b64(100))
+        from .owner import build_backup
+        data = build_backup()
+        self.assertEqual(data["version"], 4)
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "b.json")
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump(data, handle)
+            call_command("restore_backup", path, replace=True, stdout=open(os.devnull, "w"))
+        self.assertEqual(Room.objects.get(pair__isnull=False, kind="dm").members.count(), 2)
+        self.assertTrue(AccountKey.objects.filter(user__username="ali").exists())
+        self.assertEqual(MemberPhoto.objects.count(), 1)
+        # an old (version 2) file is still readable
+        old = {k: v for k, v in data.items() if k not in ("account_keys", "member_photos", "key_shares", "chat_requests")}
+        old["version"] = 2
+        for row in old["rooms"]:
+            row.pop("kind"); row.pop("pair"); row.pop("owner")
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "o.json")
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump(old, handle)
+            call_command("restore_backup", path, replace=True, stdout=open(os.devnull, "w"))
+        self.assertEqual(Room.objects.filter(kind="group").count(), Room.objects.count())
+
+
+class GroupTests(PrivateHelpers):
+    """Making groups, locking the key for each member, adding, removing, leaving, deleting."""
+
+    def make_group(self, client=None, names=("owner",), **extra):
+        who = client or self.client
+        me = "ali" if client is None else "owner"
+        everyone = sorted(set(names) | {me})
+        payload = {"name": "فامیل", "members": list(names), "check_iv": b64(12), "check_ciphertext": b64(48),
+                   "shares": [share(n) for n in everyone], **extra}
+        return self.post_json(self.groups_url, payload, client=who)
+
+    def test_any_member_makes_a_group_and_owns_it(self):
+        self.give_keys(self.ali, self.owner)
+        made = self.make_group()
+        self.assertEqual(made.status_code, 201)
+        room = Room.objects.get(id=made.json()["id"])
+        self.assertEqual((room.kind, room.owner, room.name), ("group", self.ali, "فامیل"))
+        self.assertEqual(set(room.members.all()), {self.ali, self.owner})
+        key = RoomKey.current(room)
+        self.assertEqual(KeyShare.objects.filter(key=key).count(), 2)
+        self.assertEqual(self.client.get(url("api_room_key", room)).json()["share"]["from"], "ali")
+        self.assertTrue(self.client.get(url("api_settings", room)).json()["can_edit"])
+        self.assertFalse(self.as_owner().get(url("api_settings", room)).json()["can_edit"])
+
+    def test_a_group_needs_a_name_members_with_keys_and_matching_shares(self):
+        self.give_keys(self.ali, self.owner)
+        self.assertEqual(self.make_group(name="").status_code, 400)
+        self.assertEqual(self.make_group(names=("owner", "bob")).status_code, 400)       # bob has no account key
+        self.assertEqual(self.make_group(shares=[share("ali")]).status_code, 400)        # owner's share missing
+        self.assertEqual(self.make_group(names=("ghost",)).status_code, 400)
+        self.assertEqual(self.make_group(check_iv=b64(5)).status_code, 400)
+        self.assertEqual(self.make_group(shares=[{**share("ali"), "ciphertext": b64(10)}, share("owner")]).status_code, 400)
+        with override_settings(ROOM_MAX_MEMBERS=1):
+            self.assertEqual(self.make_group().status_code, 400)
+        with override_settings(MAX_ROOMS=1):
+            self.assertEqual(self.make_group().status_code, 201)
+            self.assertEqual(self.make_group().status_code, 400)
+        self.assertEqual(Client().post(self.groups_url).status_code, 401)
+
+    def test_owner_adds_people_with_their_locked_key(self):
+        self.give_keys(self.ali, self.owner, self.bob)
+        room = Room.objects.get(id=self.make_group().json()["id"])
+        address = url("api_members", room)
+        key = RoomKey.current(room)
+        self.assertEqual(self.post_json(address, {"key_id": key.id, "add": [share("bob")]}, client=self.as_owner()).status_code, 403)
+        self.assertEqual(self.post_json(address, {"key_id": key.id + 9, "add": [share("bob")]}).status_code, 409)
+        added = self.post_json(address, {"key_id": key.id, "add": [share("bob")]})
+        self.assertEqual((added.status_code, added.json()["added"]), (201, ["bob"]))
+        self.assertIn(self.bob, room.members.all())
+        bob = Client()
+        bob.force_login(self.bob)
+        self.assertEqual(bob.get(url("api_room_key", room)).json()["share"]["from"], "ali")
+        # someone without an account key cannot be added
+        carol = User.objects.create_user("carol", PASSWORD)
+        self.assertEqual(self.post_json(address, {"key_id": key.id, "add": [share("carol")]}).status_code, 400)
+        with override_settings(ROOM_MAX_MEMBERS=3):
+            dave = User.objects.create_user("dave", PASSWORD)
+            self.give_keys(dave)
+            self.assertEqual(self.post_json(address, {"key_id": key.id, "add": [share("dave")]}).status_code, 400)
+
+    def test_removing_someone_changes_the_key_and_clears_messages(self):
+        self.give_keys(self.ali, self.owner, self.bob)
+        room = Room.objects.get(id=self.make_group(names=("owner", "bob")).json()["id"])
+        Message.objects.create(room=room, sender=self.ali, iv=b64(12), ciphertext=b64(272))
+        old = RoomKey.current(room)
+        proof = {"check_iv": b64(12), "check_ciphertext": b64(48)}
+        done = self.post_json(url("api_room_key", room), {**proof, "remove": ["bob"], "shares": [share("ali"), share("owner")]})
+        self.assertEqual(done.status_code, 201)
+        self.assertNotEqual(RoomKey.current(room).id, old.id)
+        self.assertEqual(Message.objects.filter(room=room).count(), 0)
+        self.assertEqual(set(room.members.all()), {self.ali, self.owner})
+        bob = Client()
+        bob.force_login(self.bob)
+        self.assertEqual(bob.get(url("api_room_key", room)).status_code, 404)
+        # the owner cannot remove themselves this way
+        again = self.post_json(url("api_room_key", room), {**proof, "remove": ["ali"], "shares": [share("owner")]})
+        self.assertEqual(again.status_code, 400)
+
+    def test_members_leave_but_the_owner_deletes(self):
+        self.give_keys(self.ali, self.owner)
+        room = Room.objects.get(id=self.make_group().json()["id"])
+        address = url("api_members", room)
+        self.assertEqual(self.post_json(address, {"leave": True}).status_code, 400)            # ali owns it
+        left = self.post_json(address, {"leave": True}, client=self.as_owner())
+        self.assertEqual(left.status_code, 200)
+        self.assertEqual(set(room.members.all()), {self.ali})
+        settings_url = url("api_settings", room)
+        self.assertEqual(self.post_json(settings_url, {"delete": "nope"}).status_code, 400)
+        self.assertEqual(self.post_json(settings_url, {"delete": "فامیل"}, client=self.as_owner()).status_code, 404)
+        self.assertEqual(self.post_json(settings_url, {"delete": "فامیل"}).status_code, 200)
+        self.assertFalse(Room.objects.filter(pk=room.pk).exists())
+
+    def test_leaving_is_for_groups_only(self):
+        room = Room.objects.get(id=self.new_dm())
+        self.assertEqual(self.post_json(url("api_members", room), {"leave": True}).status_code, 400)
+
+
+class ChannelTests(RoomTestCase):
+    SAMPLE = {
+        "now": {"temp": 12.5, "feels": 10.0, "humidity": 40, "wind": 7.0, "code": 1},
+        "days": [{"date": "2026-11-30", "max": 15.0, "min": 5.0, "code": 3}],
+    }
+
+    def setUp(self):
+        super().setUp()
+        from . import channels
+        self.channels = channels
+        channels._cache.update(data=None, at=float("-inf"), failed_at=float("-inf"))
+        self.address = reverse("chat:api_channel_tehran")
+
+    def test_needs_login(self):
+        self.assertEqual(Client().get(self.address).status_code, 401)
+
+    def test_serves_and_caches_the_forecast(self):
+        from unittest import mock
+        with mock.patch.object(self.channels, "_fetch", return_value=self.SAMPLE) as fetch:
+            first = self.client.get(self.address).json()
+            self.client.get(self.address)
+        self.assertEqual(fetch.call_count, 1)                         # the second answer came from the cache
+        self.assertEqual((first["ok"], first["fresh"], first["now"]["temp"]), (True, True, 12.5))
+
+    def test_serves_the_last_answer_when_the_service_is_down(self):
+        from unittest import mock
+        with mock.patch.object(self.channels, "_fetch", return_value=self.SAMPLE):
+            self.client.get(self.address)
+        self.channels._cache["at"] = float("-inf")                    # expired
+        with mock.patch.object(self.channels, "_fetch", side_effect=OSError("blocked")) as fetch:
+            stale = self.client.get(self.address).json()
+            self.client.get(self.address)
+        self.assertEqual((stale["ok"], stale["fresh"]), (True, False))
+        self.assertEqual(fetch.call_count, 1)                         # it does not retry on every poll
+
+    def test_503_when_there_never_was_an_answer(self):
+        from unittest import mock
+        with mock.patch.object(self.channels, "_fetch", side_effect=OSError("blocked")):
+            self.assertEqual(self.client.get(self.address).status_code, 503)

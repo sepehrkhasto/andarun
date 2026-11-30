@@ -22,7 +22,16 @@ const URLS = {
     rooms: app.dataset.roomsUrl,
     me: app.dataset.meUrl,
     owner: app.dataset.ownerUrl,
+    accountKey: app.dataset.accountKeyUrl,
+    userKey: app.dataset.userKeyUrl,
+    dm: app.dataset.dmUrl,
+    saved: app.dataset.savedUrl,
+    people: app.dataset.peopleUrl,
+    requests: app.dataset.requestsUrl,
+    groups: app.dataset.groupsUrl,
+    tehran: app.dataset.tehranUrl,
 };
+const SAVED_NAME = "پیام‌های ذخیره‌شده";
 const CSRF = document.querySelector('meta[name="csrf-token"]').content;
 
 const POLL_VISIBLE_MS = 2000;
@@ -40,6 +49,8 @@ const EXCERPT = 100;
 const SEARCH_LOAD_LIMIT = 3000;
 const PHOTO_SIDE = 256;
 const PHOTO_MAX_BYTES = 40000;
+const AVATAR_SIDE = 128;          // a profile photo is smaller still: it is shown at 30 to 90 px
+const AVATAR_MAX_BYTES = 20000;
 const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 const TITLE = document.title;
 const HEX = /^#[0-9a-fA-F]{6}$/;
@@ -52,6 +63,7 @@ const nf = new Intl.NumberFormat("fa-IR");
 const roomUrl = (id, part) => `${URLS.rooms}${id}/${part}/`;
 
 const keys = new Map();        // room id -> { key, keyId } for rooms unlocked in this page
+let account = null;            // my unlocked account key (private chats, saved messages); page memory only
 const photos = new Map();      // room id -> { tag, url } decrypted room photos
 const colors = new Map();      // username -> "#rrggbb" (cosmetic, from the server)
 const known = new Map();       // room id -> last message id seen in the last rooms poll
@@ -67,6 +79,7 @@ let pollAgain = false;
 let idleTimer = null;
 let replyTo = null;            // { u, n, x } while answering a message
 let editing = null;            // the message model being edited
+let requestsSeen = false;      // the first answer only fills the list; later new requests give a toast
 let ownerData = null;          // last answer of /api/owner/
 const modelOf = new WeakMap(); // message <li> -> model
 
@@ -130,9 +143,50 @@ function inkOn(hex) {
     return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.4 ? "#10171d" : "#ffffff";
 }
 
+// ---------- profile photos ----------
+//
+// My photo is kept on this device (it is not a secret, only small) and published to
+// each room encrypted with that room's key, so a room shows it to its members and the
+// server sees only ciphertext. A photo someone else set on another device comes from
+// the room's copy. A record {v, data} with data === null means "I removed my photo".
+
+const AVATAR_KEY = `andarun-avatar:${ME}`;
+
+function readMyAvatar() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(AVATAR_KEY) || "null");
+        return saved && typeof saved.v === "string" ? saved : null;
+    } catch { return null; }
+}
+
+function imageUrl(bytes) {
+    const type = sniffImage(bytes);
+    return type ? `data:${type};base64,${box.toB64(bytes)}` : null;
+}
+
+function avatarUrl(name) {
+    if (name === ME) {
+        const mine = readMyAvatar();
+        if (mine) return mine.data ? imageUrl(box.fromB64(mine.data)) : null;
+    }
+    return state?.avatars?.get(name) ?? null;
+}
+
 function paintAvatar(node, name) {
     const hex = colors.get(name);
     node.dataset.user = name;
+    const url = avatarUrl(name);
+    const image = node.querySelector(":scope > img.avatar-img");
+    if (url && !image) {
+        const picture = el("img", "avatar-img");
+        picture.alt = "";
+        picture.src = url;
+        node.replaceChildren(picture);
+    } else if (url && image.src !== url) {
+        image.src = url;
+    } else if (!url && image) {
+        node.textContent = name.charAt(0);
+    }
     for (const cls of [...node.classList]) if (cls.startsWith("av-")) node.classList.remove(cls);
     if (hex && HEX.test(hex)) {
         node.style.background = hex;
@@ -264,20 +318,12 @@ function dayLabel(date) {
 // ---------- screens ----------
 
 function show(name) {
-    for (const id of ["boot", "home", "gate", "room"]) $(id).hidden = id !== name;
+    for (const id of ["boot", "home", "gate", "room", "channel"]) $(id).hidden = id !== name;
+    if (name !== "channel") stopChannel();
 }
 
 function gateShow(name) {
-    for (const id of ["gate-loading", "setup", "waiting", "unlock"]) $(id).hidden = id !== name;
-    if (name !== "setup") $("key-form").hidden = true;
-}
-
-// The room-password form is only for the owner (the server refuses everyone
-// else anyway); it moves between the setup screen and the settings panel.
-function placeKeyForm(slotId) {
-    const form = $("key-form");
-    $(slotId).append(form);
-    form.hidden = false;
+    for (const id of ["gate-loading", "waiting"]) $(id).hidden = id !== name;
 }
 
 function roomName(room) {
@@ -291,29 +337,50 @@ let roomListSig = null;
 function renderRoomList() {
     const list = $("room-list");
     $("home-empty").hidden = rooms.length > 0;
-    const sig = rooms.map((room) => [room.id, room.name, room.has_key, keys.has(room.id),
+    // my saved messages are always the first row, even before the room exists
+    const shown = rooms.filter((r) => r.kind === "saved");
+    if (!shown.length) shown.push({ id: 0, kind: "saved", name: SAVED_NAME, has_key: true, last_id: 0, photo_tag: "" });
+    shown.push(...rooms.filter((r) => r.kind !== "saved"));
+    const sig = shown.map((room) => [room.id, room.name, room.kind, room.has_key, keys.has(room.id),
         room.last_id > (lastSeen.get(room.id) ?? 0), photos.get(room.id)?.url ?? ""].join("|")).join("\n");
     if (sig === roomListSig) return;          // nothing visible changed: leave the list (and its hover/focus) alone
     list.classList.toggle("enter", roomListSig === null);   // the entrance plays once per visit, not at every poll
     roomListSig = sig;
-    list.replaceChildren(...rooms.map((room) => {
+    const channel = el("li");
+    const channelButton = el("button", "room-item");
+    channelButton.type = "button";
+    const channelMark = el("span", "room-mark");
+    channelMark.replaceChildren(icon("sun"));
+    const channelText = el("span", "room-item-text");
+    channelText.append(el("strong", "", "ساعت و هوای تهران"), el("span", "room-item-sub", "کانال"));
+    channelButton.append(channelMark, channelText);
+    channelButton.addEventListener("click", openChannel);
+    channel.append(channelButton);
+    list.replaceChildren(channel, ...shown.map((room) => {
         const item = el("li");
         const button = el("button", "room-item");
         button.type = "button";
-        const mark = el("span", "room-mark");
-        setMark(mark, photos.get(room.id)?.url);
+        let mark;
+        if (room.kind === "dm") {
+            mark = makeAvatar(room.name);
+            mark.classList.add("room-avatar");
+        } else {
+            mark = el("span", "room-mark");
+            if (room.kind === "saved") mark.replaceChildren(icon("bookmark"));
+            else setMark(mark, photos.get(room.id)?.url);
+        }
         const text = el("span", "room-item-text");
         text.append(el("strong", "", room.name));
         const unlocked = keys.has(room.id);
         text.append(el("span", "room-item-sub",
-            !room.has_key ? "رمز هنوز تعیین نشده" : unlocked ? "باز" : "قفل"));
+            unlocked ? "باز" : "قفل"));
         button.append(mark, text);
         if (room.last_id > (lastSeen.get(room.id) ?? 0)) {
             const dot = el("span", "dot", "جدید");
             button.append(dot);
         }
         button.append(icon(unlocked ? "lock-open" : "lock", "sm lockmark"));
-        button.addEventListener("click", () => openRoom(room.id));
+        button.addEventListener("click", () => (room.id ? openRoom(room.id) : openSaved()));
         item.append(button);
         return item;
     }));
@@ -322,6 +389,12 @@ function renderRoomList() {
 async function refreshRooms() {
     const data = await api(URLS.rooms);
     rooms = data.rooms;
+    const before = new Set(requestState.incoming);
+    requestState = data.requests || { incoming: [], outgoing: [] };
+    paintRequestBadge();
+    const fresh = requestState.incoming.filter((name) => !before.has(name));
+    if (fresh.length && requestsSeen) toast(`«${fresh[0]}» می‌خواد باهات گفتگو کنه. از «افراد» جوابش رو بده.`, "info", 6000);
+    requestsSeen = true;
     if (!$("home").hidden) renderRoomList();
     return rooms;
 }
@@ -381,6 +454,10 @@ async function boot() {
     }
     for (const room of rooms) known.set(room.id, room.last_id);
     showHome();
+    // everybody needs an account key before others can add them to a group or write to them
+    try {
+        if (!(await api(URLS.accountKey)).exists) await ensureAccount();
+    } catch { /* it is asked again when needed */ }
 }
 
 // ---------- locking ----------
@@ -389,6 +466,7 @@ function lock(reason) {
     closeSheets();
     leaveRoom();
     keys.clear();                              // every key leaves the page
+    account = null;
     photos.clear();
     clearTimeout(idleTimer);
     $("invite-code").textContent = "";         // a fresh invite code must not outlive the unlocked room
@@ -407,7 +485,7 @@ for (const event of ["keydown", "pointerdown", "touchstart"]) {
     document.addEventListener(event, resetIdle, { passive: true });
 }
 
-// ---------- the gate: password of one room ----------
+// ---------- opening a room ----------
 
 async function openRoom(id) {
     const room = rooms.find((r) => r.id === id);
@@ -417,74 +495,207 @@ async function openRoom(id) {
         enterRoom(room);
         return;
     }
-    for (const node of document.querySelectorAll(".gate-room")) node.textContent = `«${room.name}»`;
-    status("");
+    if (room.kind === "group") await openGroup(room);
+    else await openPrivate(room);
+}
+
+// The public key of someone in the app (null when they have not made an account key yet).
+const publicKeys = new Map();
+async function publicKeyOf(username) {
+    if (username === ME) return account.publicKey;
+    if (publicKeys.get(username)) return publicKeys.get(username);
+    const found = await api(`${URLS.userKey}?username=${encodeURIComponent(username)}`);
+    if (found.public_key) publicKeys.set(username, found.public_key);
+    return found.public_key;
+}
+
+function gateWaiting(text) {
+    $("waiting-text").textContent = text;
     show("gate");
-    $("gate-loading-text").textContent = "در حال اتصال…";
+    gateShow("waiting");
+}
+
+// A group has no password: its key was locked for me with my account key by whoever added me.
+async function openGroup(room) {
+    status("");
+    $("gate-loading-text").textContent = "در حال باز کردن گروه…";
+    show("gate");
     gateShow("gate-loading");
-    $("gate-loading").hidden = false;
-    let key;
     try {
-        key = await api(roomUrl(id, "key"));
-    } catch {
-        gateShow("waiting");
-        status("اتصال به سرور برقرار نشد.", true);
-        return;
+        const mine = await ensureAccount();
+        if (!mine) { if (!state) showHome(); return; }
+        const params = await api(roomUrl(room.id, "key"));
+        if (params.key_id === null || !params.share) {
+            gateWaiting("کلید این گروه هنوز برای تو آماده نشده. از مدیر گروه بخواه دوباره اضافه‌ت کنه.");
+            return;
+        }
+        const senderKey = await publicKeyOf(params.share.from);
+        const bytes = senderKey && await box.unlockGroupKey(mine, senderKey, params.share.iv, params.share.ciphertext, ME);
+        if (!bytes) {
+            gateWaiting("کلید گروه باز نشد. شاید کلید حساب یکی از شما عوض شده؛ از مدیر گروه بخواه از نو اضافه‌ت کنه.");
+            return;
+        }
+        const key = await box.useGroupKey(bytes);
+        if (!(await box.verifyCheck(key, params.check_iv, params.check_ciphertext))) {
+            gateWaiting("کلید گروه با نشانه‌ی آن نمی‌خونه.");
+            return;
+        }
+        keys.set(room.id, { key, keyId: params.key_id });
+        resetIdle();
+        enterRoom(room);
+    } catch (error) {
+        toast(error.message || "خطا", "error");
+        if (!state) showHome();
     }
-    $("gate-loading").hidden = true;
-    if (key.key_id === null) {
-        gateShow(IS_STAFF ? "setup" : "waiting");
-        if (IS_STAFF) placeKeyForm("setup");
-        return;
-    }
-    gateShow("unlock");
-    if (!TOUCH) $("unlock-password").focus();
 }
 
 $("gate-back").addEventListener("click", () => { status(""); showHome(); });
 
-$("unlock").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const room = gateRoom;
-    if (!room) return;
-    const input = $("unlock-password");
-    const button = event.submitter;
-    button.disabled = true;
-    button.classList.add("busy");
+// ---------- account key: private chats and saved messages ----------
+
+// Asks for the passphrase of my account key, making the key the first time.
+// Resolves to the unlocked key, or null when the person cancels.
+function askAccountPassphrase(params) {
+    return new Promise((resolve) => {
+        const dialog = $("account-dialog");
+        const form = $("account-form");
+        const setup = !params.exists;
+        const pass = $("account-pass");
+        const again = $("account-pass2");
+        const message = $("account-status");
+        $("account-title").textContent = "رمز کلید حساب";
+        $("account-setup-text").hidden = !setup;
+        $("account-again-field").hidden = !setup;
+        again.required = setup;
+        $("account-submit").textContent = setup ? "ساخت کلید" : "باز کردن";
+        pass.value = "";
+        again.value = "";
+        message.textContent = "";
+        let finished = false;
+        const finish = (value) => {
+            if (finished) return;
+            finished = true;
+            form.removeEventListener("submit", onSubmit);
+            for (const id of ["account-cancel", "account-x"]) $(id).removeEventListener("click", onCancel);
+            dialog.removeEventListener("cancel", onCancel);
+            dialog.close();
+            pass.value = "";
+            again.value = "";
+            resolve(value);
+        };
+        const onCancel = (event) => { event.preventDefault(); finish(null); };
+        const onSubmit = async (event) => {
+            event.preventDefault();
+            const button = $("account-submit");
+            button.disabled = true;
+            button.classList.add("busy");
+            message.textContent = "";
+            try {
+                let made = params;
+                if (setup) {
+                    if (pass.value.length < 8) { message.textContent = "رمز باید حداقل ۸ نویسه باشه."; return; }
+                    if (pass.value !== again.value) { message.textContent = "دو رمز یکی نیستن."; return; }
+                    made = { exists: true, ...(await api(URLS.accountKey, { method: "POST", body: await box.createAccountKey(pass.value) })) };
+                }
+                const opened = await box.openAccountKey(pass.value, made);
+                if (!opened) { message.textContent = "رمز اشتباهه."; return; }
+                finish(opened);
+            } catch (error) {
+                message.textContent = error.message;
+            } finally {
+                button.disabled = false;
+                button.classList.remove("busy");
+            }
+        };
+        form.addEventListener("submit", onSubmit);
+        for (const id of ["account-cancel", "account-x"]) $(id).addEventListener("click", onCancel);
+        dialog.addEventListener("cancel", onCancel);
+        dialog.showModal();
+        if (!TOUCH) pass.focus();
+    });
+}
+
+async function ensureAccount() {
+    if (account) return account;
+    const params = await api(URLS.accountKey);
+    account = await askAccountPassphrase(params);
+    return account;
+}
+
+// The key of a private chat or of saved messages: from my account key, no typed password.
+async function openPrivate(room) {
     status("");
-    // on a fast phone the key is ready in a blink; the loader only shows if it is not
-    const slow = setTimeout(() => {
-        $("gate-loading-text").textContent = "در حال ساخت کلید… (چند ثانیه طول می‌کشه)";
-        gateShow("gate-loading");
-        $("gate-loading").hidden = false;
-    }, 300);
-    let opened = false;
     try {
-        const params = await api(roomUrl(room.id, "key"));
-        if (params.key_id === null) throw new Error("رمز چت‌روم هنوز تعیین نشده.");
-        const key = await box.deriveKey(input.value, params.salt, params.iterations);
-        if (!(await box.verifyCheck(key, params.check_iv, params.check_ciphertext))) {
-            status("رمز چت‌روم اشتباهه.", true);
-            return;
+        const mine = await ensureAccount();
+        if (!mine) { if (!state) showHome(); return; }
+        let key;
+        if (room.kind === "saved") {
+            key = await box.savedKey(mine);
+        } else {
+            const peer = await api(`${URLS.userKey}?username=${encodeURIComponent(room.name)}`);
+            if (!peer.public_key) {
+                toast(`«${room.name}» هنوز کلید حساب نساخته. وقتی ساخت می‌تونید با هم حرف بزنید.`, "info", 6000);
+                if (!state) showHome();
+                return;
+            }
+            key = await box.privateChatKey(mine, peer.public_key);
         }
-        input.value = "";
-        status("");
+        let params = await api(roomUrl(room.id, "key"));
+        if (params.key_id === null) {
+            const check = await box.makeCheck(key);
+            params = await api(roomUrl(room.id, "key"), { method: "POST", body: { check_iv: check.iv, check_ciphertext: check.ciphertext } });
+        }
+        if (!(await box.verifyCheck(key, params.check_iv, params.check_ciphertext))) {
+            // one of the two key pairs is new: the old messages cannot be read any more
+            if (window.confirm("کلید این گفتگو عوض شده و پیام‌های قبلی خونده نمی‌شن. از اول شروع بشه؟ (پیام‌های قبلی پاک می‌شن)")) {
+                const check = await box.makeCheck(key);
+                params = await api(roomUrl(room.id, "key"), { method: "POST", body: { check_iv: check.iv, check_ciphertext: check.ciphertext, rekey: true } });
+            } else {
+                if (!state) showHome();
+                return;
+            }
+        }
         keys.set(room.id, { key, keyId: params.key_id });
-        opened = true;
         resetIdle();
         enterRoom(room);
     } catch (error) {
-        status(error.message, true);
-    } finally {
-        clearTimeout(slow);
-        if (!opened) {
-            gateShow("unlock");
-            if (!TOUCH) input.focus();
-        }
-        button.disabled = false;
-        button.classList.remove("busy");
+        toast(error.message || "خطا", "error");
+        if (!state) showHome();
     }
-});
+}
+
+async function openSaved() {
+    try {
+        const made = await api(URLS.saved, { method: "POST", body: {} });
+        await refreshRooms();
+        await openRoom(made.id);
+    } catch (error) {
+        toast(error.message || "خطا", "error");
+    }
+}
+
+// "Message" next to a person: opens our private chat, or asks them for one.
+async function messageTo(username) {
+    try {
+        let made;
+        try {
+            made = await api(URLS.dm, { method: "POST", body: { username } });
+        } catch {
+            made = await api(URLS.requests, { method: "POST", body: { action: "send", username } });
+            if (!made.id) {
+                toast(`درخواست پیام برای «${username}» فرستاده شد. وقتی قبول کنه، گفتگو شروع می‌شه.`, "ok", 5000);
+                await refreshRooms();
+                return;
+            }
+        }
+        await refreshRooms();
+        closeSheets();
+        leaveRoom();
+        await openRoom(made.id);
+    } catch (error) {
+        toast(error.message || "خطا", "error");
+    }
+}
 
 $("lock-button").addEventListener("click", () => lock("چت‌روم‌ها قفل شدن."));
 $("lock-button-2").addEventListener("click", () => lock("چت‌روم‌ها قفل شدن."));
@@ -501,7 +712,7 @@ for (const button of document.querySelectorAll("[data-reveal]")) {
     });
 }
 
-// the room's password changed (by the owner): forget the key and ask again
+// the group's key changed (someone was removed): forget the key and open it again
 function keyChanged(roomId, message) {
     keys.delete(roomId);
     photos.delete(roomId);
@@ -526,6 +737,7 @@ function enterRoom(room) {
         members: new Map(), tail: null, unread: 0, unreadLine: null,
         pending: new Map(), queue: Promise.resolve(),
         roster: [], pinCursor: 0, settingsTimer: null,
+        avatars: new Map(), avatarTags: new Map(),
     };
     gateRoom = null;
     $("messages").removeAttribute("aria-live");
@@ -533,12 +745,12 @@ function enterRoom(room) {
     $("head-name").textContent = room.name;
     $("rail-room-name").textContent = room.name;
     $("sheet-room-name").textContent = room.name;
+    $("group-sheet-title").textContent = room.kind === "group" ? "اطلاعات گروه" : "اطلاعات";
     $("room-name-input").value = room.name;
     $("pin-bar").hidden = true;
     applyMarks();
     renderMembers();
     show("room");
-    if (IS_STAFF) placeKeyForm("key-slot");
     resetIdle();
     loadSettings();
     loadPhoto();
@@ -564,7 +776,6 @@ function leaveRoom() {
     $("members").replaceChildren();
     $("members-sheet").replaceChildren();
     $("compose-text").value = "";
-    $("room-members").replaceChildren();
     $("people").replaceChildren();
     $("invites").replaceChildren();
     cancelReply();
@@ -582,10 +793,71 @@ function leaveRoom() {
 
 function applyMarks() {
     if (!state) return;
-    const url = photos.get(state.room.id)?.url;
-    setMark($("rail-mark"), url);
-    setMark($("head-mark"), url);
-    setMark($("sheet-mark"), url);
+    const room = state.room;
+    const url = photos.get(room.id)?.url;
+    for (const id of ["rail-mark", "head-mark", "sheet-mark"]) {
+        const node = $(id);
+        node.classList.toggle("is-person", room.kind === "dm");
+        if (room.kind === "dm") node.replaceChildren(makeAvatar(room.name));
+        else if (room.kind === "saved") node.replaceChildren(icon("bookmark"));
+        else setMark(node, url);
+    }
+}
+
+// ---------- profile photos in a room ----------
+
+async function publishAvatar(roomId, held, bytes, version) {
+    const sealed = await box.encryptBlob(held.key, held.keyId, `avatar:${ME}`, bytes);
+    await api(roomUrl(roomId, "member-photos"), {
+        method: "POST", body: { key_id: held.keyId, iv: sealed.iv, ciphertext: sealed.ciphertext },
+    });
+    localStorage.setItem(`${AVATAR_KEY}:${roomId}`, `${version}:${held.keyId}`);
+}
+
+async function clearAvatar(roomId, version) {
+    await api(roomUrl(roomId, "member-photos"), { method: "POST", body: { clear: true } });
+    localStorage.setItem(`${AVATAR_KEY}:${roomId}`, `${version}:0`);
+}
+
+// Brings this room's copy of my photo in line with the one on this device.
+async function syncMyAvatar(current) {
+    const mine = readMyAvatar();
+    if (!mine) return;
+    const published = localStorage.getItem(`${AVATAR_KEY}:${current.room.id}`);
+    const roomHas = current.roster.find((m) => m.username === ME)?.photo_tag;
+    try {
+        if (mine.data) {
+            if (published !== `${mine.v}:${current.keyId}` || !roomHas) {
+                await publishAvatar(current.room.id, keys.get(current.room.id) || current, box.fromB64(mine.data), mine.v);
+            }
+        } else if (roomHas && !published?.startsWith(`${mine.v}:`)) {
+            await clearAvatar(current.room.id, mine.v);
+        }
+    } catch { /* decoration: the next settings check tries again */ }
+}
+
+// Fetches and opens the members' photos when this room's copies changed.
+async function loadAvatars(current) {
+    const tags = new Map(current.roster.map((m) => [m.username, m.photo_tag || ""]));
+    const known = current.avatarTags;
+    const same = tags.size === known.size && [...tags].every(([name, tag]) => known.get(name) === tag);
+    if (same) return;
+    try {
+        const data = await api(roomUrl(current.room.id, "member-photos"));
+        if (state !== current || data.key_id !== current.keyId) return;
+        const next = new Map();
+        for (const row of data.photos) {
+            try {
+                const bytes = await box.decryptBlob(current.key, current.keyId, `avatar:${row.username}`, row.iv, row.ciphertext);
+                const url = imageUrl(bytes);
+                if (url) next.set(row.username, url);
+            } catch { /* a photo that does not open is simply not shown */ }
+        }
+        if (state !== current) return;
+        current.avatars = next;
+        current.avatarTags = tags;
+        repaint();
+    } catch { /* decoration */ }
 }
 
 // ---------- room settings, photo ----------
@@ -610,11 +882,15 @@ async function loadSettings() {
         $("retention-text").textContent = data.retention_days === null
             ? "پیام‌ها پاک نمی‌شن"
             : `پیام‌ها بعد از ${nf.format(data.retention_days)} روز پاک می‌شن`;
+        current.canEdit = data.can_edit;
         $("owner-panel").hidden = !data.can_edit;
+        $("add-panel").hidden = !data.can_edit;
+        $("leave-panel").hidden = data.kind !== "group" || data.can_edit;
         if (document.activeElement !== $("room-name-input")) $("room-name-input").value = data.name;
         if ((photos.get(current.room.id)?.tag ?? "") !== data.photo_tag) loadPhoto();
         renderMembers();
         repaint();
+        syncMyAvatar(current).then(() => state === current && loadAvatars(current));
         refreshCurrentMessages(current);
     } catch {
         // not critical: the chat works without it
@@ -686,7 +962,7 @@ async function runPoll() {
         while (more && state === current) {
             const data = await api(`${roomUrl(current.room.id, "messages")}?after=${current.lastId}`);
             if (data.key_id !== current.keyId) {
-                keyChanged(current.room.id, "رمز چت‌روم عوض شده. رمز جدید رو از مدیر گروه بگیر.");
+                keyChanged(current.room.id, "کلید گروه عوض شده و پیام‌های قبلی پاک شدن.");
                 return;
             }
             // decrypt the whole batch at once, then draw it in order
@@ -888,7 +1164,7 @@ function emptyState() {
 async function loadLatest(current) {
     const data = await api(`${roomUrl(current.room.id, "messages")}?tail=${HISTORY_PAGE}`);
     if (data.key_id !== current.keyId) {
-        keyChanged(current.room.id, "رمز چت‌روم عوض شده. رمز جدید رو از مدیر گروه بگیر.");
+        keyChanged(current.room.id, "کلید گروه عوض شده و پیام‌های قبلی پاک شدن.");
         return;
     }
     const opened = await Promise.all(data.messages.map((m) => open(current, m)));
@@ -956,7 +1232,7 @@ async function loadOlder(button) {
         const firstId = current.entries[0].message.id;
         const data = await api(`${roomUrl(current.room.id, "messages")}?before=${firstId}&tail=${HISTORY_PAGE}`);
         if (data.key_id !== current.keyId) {
-            keyChanged(current.room.id, "رمز چت‌روم عوض شده. رمز جدید رو از مدیر گروه بگیر.");
+            keyChanged(current.room.id, "کلید گروه عوض شده و پیام‌های قبلی پاک شدن.");
             return false;
         }
         const opened = await Promise.all(data.messages.map((m) => open(current, m)));
@@ -1239,7 +1515,7 @@ async function deliverOp(current, op, purge) {
             return;
         } catch (error) {
             if (error.status === 409) {
-                keyChanged(current.room.id, "رمز چت‌روم عوض شده. رمز جدید رو از مدیر گروه بگیر.");
+                keyChanged(current.room.id, "کلید گروه عوض شده و پیام‌های قبلی پاک شدن.");
                 return;
             }
             const wait = SEND_RETRY_MS[tries];
@@ -1412,28 +1688,38 @@ function renderMembers() {
     const members = [...names].map((name) => [name, state.members.get(name) || { count: 0, last: null }]);
     members.sort((a, b) => (a[0] === ME ? -1 : b[0] === ME ? 1
         : (b[1].last ?? 0) - (a[1].last ?? 0) || a[0].localeCompare(b[0])));
-    const build = () => members.map(([name, info]) => {
+    const build = (withChat = false) => members.map(([name, info]) => {
         const li = el("li");
         const text = el("div", "member-text");
         text.append(el("span", "member-name", name),
             el("span", "member-meta", info.count ? `${nf.format(info.count)} پیام` : "هنوز پیامی نداده"));
         li.append(makeAvatar(name), text);
         if (name === ME) li.append(el("span", "badge", "تو"));
+        else if (withChat && state.room.kind === "group") {
+            const chat = iconButton("message-circle", "پیام خصوصی", () => messageTo(name));
+            chat.classList.add("small");
+            li.append(chat);
+            if (state.canEdit) {
+                const out = iconButton("user-minus", "حذف از گروه", () => removeMember(name));
+                out.classList.add("small");
+                li.append(out);
+            }
+        }
         return li;
     });
     $("members").replaceChildren(...build());
-    if (!$("group-sheet").hidden) $("members-sheet").replaceChildren(...build());
+    if (!$("group-sheet").hidden) $("members-sheet").replaceChildren(...build(true));
     const count = members.length ? nf.format(members.length) : "";
     $("members-count").textContent = count;
     $("members-count-sheet").textContent = count;
 }
 
 $("me-name").textContent = ME;
-paintAvatar($("me-avatar"), ME);
 $("me-avatar").textContent = ME.charAt(0);
+paintAvatar($("me-avatar"), ME);
 $("sheet-me-name").textContent = ME;
-paintAvatar($("sheet-me-avatar"), ME);
 $("sheet-me-avatar").textContent = ME.charAt(0);
+paintAvatar($("sheet-me-avatar"), ME);
 
 // ---------- pinned messages ----------
 
@@ -1749,7 +2035,7 @@ async function deliver(current, entry) {
             return;
         } catch (error) {
             if (error.status === 409) {
-                keyChanged(current.room.id, "رمز چت‌روم عوض شده. رمز جدید رو از مدیر گروه بگیر.");
+                keyChanged(current.room.id, "کلید گروه عوض شده و پیام‌های قبلی پاک شدن.");
                 return;
             }
             const wait = SEND_RETRY_MS[entry.tries++];
@@ -1895,7 +2181,7 @@ MOBILE.addEventListener("change", () => { if (!MOBILE.matches) closeDrawer(); })
 
 // ---------- sheets: my settings, and the room's profile ----------
 
-const SHEET_BEHIND = ["home", "gate", "room"];
+const SHEET_BEHIND = ["home", "gate", "room", "channel"];
 let sheetOpener = null;
 
 function openSheet(id, opener) {
@@ -1984,23 +2270,48 @@ $("room-name-save").addEventListener("click", async () => {
 });
 
 // A square 256 px picture, small enough to be a few KB once encrypted.
-async function shrinkPhoto(file) {
+async function shrinkPhoto(file, side = PHOTO_SIDE, maxBytes = PHOTO_MAX_BYTES) {
     const bitmap = await createImageBitmap(file);
     const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = PHOTO_SIDE;
-    const side = Math.min(bitmap.width, bitmap.height);
+    canvas.width = canvas.height = side;
+    const cut = Math.min(bitmap.width, bitmap.height);
     canvas.getContext("2d").drawImage(
-        bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, PHOTO_SIDE, PHOTO_SIDE,
+        bitmap, (bitmap.width - cut) / 2, (bitmap.height - cut) / 2, cut, cut, 0, 0, side, side,
     );
     bitmap.close?.();
     for (const type of ["image/webp", "image/jpeg"]) {
         for (const quality of [0.8, 0.65, 0.5, 0.35]) {
             const blob = await new Promise((resolve) => canvas.toBlob(resolve, type, quality));
-            if (blob && blob.type === type && blob.size <= PHOTO_MAX_BYTES) return new Uint8Array(await blob.arrayBuffer());
+            if (blob && blob.type === type && blob.size <= maxBytes) return new Uint8Array(await blob.arrayBuffer());
         }
     }
     throw new Error("این عکس خیلی سنگینه، یکی دیگه انتخاب کن.");
 }
+
+$("avatar-file").addEventListener("change", async (event) => {
+    const file = event.target.files[0];
+    event.target.value = "";
+    if (!file) return;
+    try {
+        const bytes = await shrinkPhoto(file, AVATAR_SIDE, AVATAR_MAX_BYTES);
+        const version = box.toB64(box.randomBytes(9));
+        localStorage.setItem(AVATAR_KEY, JSON.stringify({ v: version, data: box.toB64(bytes) }));
+        repaint();
+        toast("عکس پروفایل ذخیره شد.", "ok");
+        // every room that is open right now gets its encrypted copy at once; the others on their next visit
+        for (const [roomId, held] of keys) publishAvatar(roomId, held, bytes, version).catch(() => {});
+    } catch (error) {
+        toast(error.message || "عکس انتخاب‌شده خونده نشد.", "error");
+    }
+});
+
+$("avatar-clear").addEventListener("click", () => {
+    const version = box.toB64(box.randomBytes(9));
+    localStorage.setItem(AVATAR_KEY, JSON.stringify({ v: version, data: null }));
+    repaint();
+    toast("عکس پروفایل حذف شد.", "ok");
+    for (const roomId of keys.keys()) clearAvatar(roomId, version).catch(() => {});
+});
 
 $("photo-file").addEventListener("change", async (event) => {
     const file = event.target.files[0];
@@ -2031,7 +2342,66 @@ $("photo-clear").addEventListener("click", async () => {
     }
 });
 
-// ---------- owner: members, invites, rooms ----------
+// ---------- channel: time and weather in Tehran ----------
+
+const WEATHER_TEXT = (code) => {
+    if (code === 0) return "آسمون صاف";
+    if (code <= 2) return "کمی ابری";
+    if (code === 3) return "ابری";
+    if (code === 45 || code === 48) return "مه‌آلود";
+    if (code >= 51 && code <= 57) return "نم‌نم باران";
+    if (code >= 61 && code <= 67) return "بارون";
+    if (code >= 71 && code <= 77) return "برف";
+    if (code >= 80 && code <= 82) return "رگبار";
+    if (code === 85 || code === 86) return "بارش برف";
+    if (code >= 95) return "رعدوبرق";
+    return "";
+};
+const clockFmt = new Intl.DateTimeFormat("fa-IR", { timeZone: "Asia/Tehran", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+const clockDateFmt = new Intl.DateTimeFormat("fa-IR-u-ca-persian", { timeZone: "Asia/Tehran", weekday: "long", year: "numeric", month: "long", day: "numeric" });
+const dayNameFmt = new Intl.DateTimeFormat("fa-IR-u-ca-persian", { timeZone: "Asia/Tehran", weekday: "long" });
+const degrees = (value) => `${nf.format(Math.round(value))}°`;
+let channelTimers = [];
+
+function stopChannel() {
+    for (const id of channelTimers) clearInterval(id);
+    channelTimers = [];
+}
+
+async function loadWeather() {
+    try {
+        const data = await api(URLS.tehran);
+        $("weather-now").hidden = false;
+        $("weather-temp").textContent = degrees(data.now.temp);
+        $("weather-text").textContent = WEATHER_TEXT(data.now.code);
+        $("weather-extra").textContent = `حس می‌شه ${degrees(data.now.feels)} · رطوبت ${nf.format(data.now.humidity)}٪ · باد ${nf.format(Math.round(data.now.wind))} کیلومتر بر ساعت`;
+        $("weather-days").replaceChildren(...data.days.slice(1).map((day) => {
+            const li = el("li");
+            li.append(el("span", "", dayNameFmt.format(new Date(`${day.date}T12:00:00+03:30`))),
+                el("span", "", WEATHER_TEXT(day.code)), el("strong", "", `${degrees(day.max)} / ${degrees(day.min)}`));
+            return li;
+        }));
+        $("weather-note").textContent = data.fresh ? "" : "الان نتونستم داده‌ی تازه بگیرم؛ آخرین داده‌ی موجود رو می‌بینی.";
+    } catch {
+        $("weather-note").textContent = "داده‌ی آب‌وهوا الان در دسترس نیست.";
+    }
+}
+
+function openChannel() {
+    show("channel");
+    const tick = () => {
+        const now = new Date();
+        $("tehran-clock").textContent = clockFmt.format(now);
+        $("tehran-date").textContent = clockDateFmt.format(now);
+    };
+    tick();
+    loadWeather();
+    stopChannel();
+    channelTimers = [setInterval(tick, 1000), setInterval(loadWeather, 10 * 60 * 1000)];
+}
+$("channel-back").addEventListener("click", showHome);
+
+// ---------- the site's owner: members and invites (not groups: every member makes their own) ----------
 
 const dateFmt = new Intl.DateTimeFormat("fa-IR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
@@ -2060,26 +2430,6 @@ function renderOwner(data) {
         `تا ${dateFmt.format(new Date(i.expires_at))}`,
         [textButton("لغو", () => ownerAction({ action: "revoke_invite", id: i.id }))],
     )));
-    renderRoomMembers();
-}
-
-function renderRoomMembers() {
-    const list = $("room-members");
-    if (!ownerData || !state) { list.replaceChildren(); return; }
-    const room = ownerData.rooms.find((r) => r.id === state.room.id);
-    const inside = new Set(room ? room.members : []);
-    list.replaceChildren(...ownerData.members.filter((m) => m.is_active).map((m) => {
-        const row = el("li", "person");
-        const label = el("label", "check");
-        const box_ = el("input");
-        box_.type = "checkbox";
-        box_.value = String(m.id);
-        box_.checked = inside.has(m.id) || m.is_staff;
-        box_.disabled = m.is_staff;               // the owner is in every room
-        label.append(box_, el("span", "", m.username));
-        row.append(label);
-        return row;
-    }));
 }
 
 async function ownerAction(body) {
@@ -2099,9 +2449,8 @@ async function loadOwner() {
     } catch { /* not critical */ }
 }
 
-for (const id of ["people-details", "members-details"]) {
-    $(id).addEventListener("toggle", (event) => { if (event.target.open) loadOwner(); });
-}
+$("admin-panel").hidden = !IS_STAFF;
+$("people-details").addEventListener("toggle", (event) => { if (event.target.open) loadOwner(); });
 
 $("invite-make").addEventListener("click", async () => {
     const data = await ownerAction({ action: "invite", hours: 48 });
@@ -2119,99 +2468,243 @@ $("invite-copy").addEventListener("click", async () => {
     }
 });
 
-$("room-members-save").addEventListener("click", async () => {
-    if (!state) return;
-    const ids = [...$("room-members").querySelectorAll("input:checked")].map((input) => Number(input.value));
-    const data = await ownerAction({ action: "set_members", room: state.room.id, members: ids });
-    if (data) toast("اعضای این چت‌روم ذخیره شد. اگه کسی رو برداشتی، رمز چت‌روم رو هم عوض کن.", "ok", 6000);
+// ---------- people, requests for private chats ----------
+
+let people = [];
+let requestState = { incoming: [], outgoing: [] };
+
+function paintRequestBadge() {
+    const count = requestState.incoming.length;
+    $("people-badge").hidden = count === 0;
+    $("people-badge").textContent = nf.format(count);
+}
+
+async function loadPeople() {
+    try {
+        people = (await api(URLS.people)).people;
+    } catch { /* keeps the list it has */ }
+    renderPeople();
+}
+
+function renderPeople() {
+    const needle = $("people-search").value.trim().toLowerCase();
+    const incoming = people.filter((p) => p.state === "received");
+    $("requests-section").hidden = incoming.length === 0;
+    const act = async (action, username) => {
+        try {
+            const result = await api(URLS.requests, { method: "POST", body: { action, username } });
+            await refreshRooms();
+            if (result.id) { closeSheets(); leaveRoom(); await openRoom(result.id); return; }
+        } catch (error) {
+            toast(error.message || "خطا", "error");
+        }
+        await loadPeople();
+    };
+    const row = (person) => {
+        const li = el("li");
+        const text = el("div", "member-text");
+        text.append(el("span", "member-name", person.username),
+            el("span", "member-meta", ({ chat: "گفتگو دارید", sent: "درخواست فرستاده شد", received: "برات درخواست فرستاده", none: "" })[person.state]));
+        li.append(makeAvatar(person.username), text);
+        if (person.state === "chat") li.append(textButton("باز کردن", () => { closeSheets(); leaveRoom(); openRoom(person.room); }));
+        else if (person.state === "sent") li.append(textButton("لغو درخواست", () => act("cancel", person.username)));
+        else if (person.state === "received") {
+            li.append(textButton("قبول", () => act("accept", person.username)), textButton("رد", () => act("decline", person.username)));
+        } else li.append(textButton("درخواست پیام", () => act("send", person.username)));
+        return li;
+    };
+    for (const person of people) colors.set(person.username, person.color || "");
+    const shown = people.filter((p) => p.state !== "received" && (!needle || p.username.includes(needle)));
+    $("requests-list").replaceChildren(...incoming.map(row));
+    $("people-list").replaceChildren(...shown.map(row));
+    $("people-total").textContent = people.length ? nf.format(people.length) : "";
+    $("people-none").hidden = shown.length > 0;
+}
+
+function openPeople() {
+    $("people-search").value = "";
+    openSheet("people-sheet", $("open-people"));
+    renderPeople();
+    loadPeople();
+}
+$("open-people").addEventListener("click", openPeople);
+$("people-search").addEventListener("input", renderPeople);
+
+// ---------- groups: made by any member, key locked for each member ----------
+
+// Locks the group key (raw bytes) for each username. Fails when someone has no account key yet.
+async function lockForMembers(mine, usernames, bytes) {
+    const shares = [];
+    for (const name of usernames) {
+        const publicKey = await publicKeyOf(name);
+        if (!publicKey) throw new Error(`«${name}» هنوز رمز کلید حساب نساخته.`);
+        const sealed = await box.lockGroupKey(mine, publicKey, bytes, name);
+        shares.push({ username: name, iv: sealed.iv, ciphertext: sealed.ciphertext });
+    }
+    return shares;
+}
+
+function openGroupDialog() {
+    const dialog = $("group-dialog");
+    $("group-name").value = "";
+    $("group-status").textContent = "";
+    const list = $("group-people");
+    const fill = () => {
+        const ticked = new Set([...list.querySelectorAll("input:checked")].map((input) => input.value));
+        list.replaceChildren(...people.map((p) => {
+            const row = el("li", "person");
+            const label = el("label", "check");
+            const input = el("input");
+            input.type = "checkbox";
+            input.value = p.username;
+            input.disabled = !p.has_key;
+            input.checked = ticked.has(p.username);
+            label.append(input, el("span", "", p.has_key ? p.username : `${p.username} (هنوز کلید حساب نساخته)`));
+            row.append(label);
+            return row;
+        }));
+    };
+    fill();
+    loadPeople().then(fill);
+    dialog.showModal();
+    if (!TOUCH) $("group-name").focus();
+}
+
+$("new-group-btn").addEventListener("click", () => openGroupDialog());
+for (const id of ["group-cancel", "group-x"]) $(id).addEventListener("click", () => $("group-dialog").close());
+
+$("group-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const message = $("group-status");
+    const button = $("group-submit");
+    const name = $("group-name").value.trim();
+    const chosen = [...$("group-people").querySelectorAll("input:checked")].map((input) => input.value);
+    if (!name) { message.textContent = "یه نام برای گروه بنویس."; return; }
+    button.disabled = true;
+    button.classList.add("busy");
+    message.textContent = "";
+    try {
+        const mine = await ensureAccount();
+        if (!mine) return;
+        const bytes = box.newGroupKeyBytes();
+        const key = await box.useGroupKey(bytes);
+        const everyone = [...new Set([ME, ...chosen])];
+        const shares = await lockForMembers(mine, everyone, bytes);
+        const check = await box.makeCheck(key);
+        const made = await api(URLS.groups, { method: "POST", body: { name, members: chosen, check_iv: check.iv, check_ciphertext: check.ciphertext, shares } });
+        // the maker already holds the key: no need to open it again
+        await refreshRooms();
+        keys.set(made.id, { key, keyId: (await api(roomUrl(made.id, "key"))).key_id });
+        $("group-dialog").close();
+        resetIdle();
+        leaveRoom();
+        await openRoom(made.id);
+    } catch (error) {
+        message.textContent = error.message || "خطا";
+    } finally {
+        button.disabled = false;
+        button.classList.remove("busy");
+    }
 });
 
-$("new-room-make").addEventListener("click", async () => {
-    const name = $("new-room-name").value.trim();
-    if (!name) return;
-    const data = await ownerAction({ action: "create_room", name, members: ownerData ? ownerData.members.filter((m) => m.is_active).map((m) => m.id) : [] });
-    if (!data) return;
-    $("new-room-name").value = "";
-    await refreshRooms().catch(() => {});
-    toast("چت‌روم ساخته شد. از «گفتگوها» بازش کن و رمزش رو تعیین کن.", "ok", 6000);
+// the group's key bytes, from the key this page holds
+async function heldKeyBytes(roomId) {
+    return new Uint8Array(await crypto.subtle.exportKey("raw", keys.get(roomId).key));
+}
+
+function renderAddList() {
+    const current = state;
+    if (!current || !current.canEdit) { $("add-list").replaceChildren(); return; }
+    const inside = new Set(current.roster.map((m) => m.username));
+    const rows = people.filter((p) => !inside.has(p.username)).map((p) => {
+        const li = el("li", "person");
+        const text = el("div", "member-text");
+        text.append(el("span", "member-name", p.username), el("span", "member-meta", p.has_key ? "" : "هنوز کلید حساب نساخته"));
+        li.append(makeAvatar(p.username), text);
+        if (p.has_key) li.append(textButton("افزودن", () => addMember(p.username)));
+        return li;
+    });
+    $("add-list").replaceChildren(...(rows.length ? rows : [el("li", "help", "کس دیگه‌ای نیست که اضافه بشه.")]));
+}
+
+$("add-details").addEventListener("toggle", async (event) => {
+    if (event.target.open) { await loadPeople(); renderAddList(); }
+});
+
+async function addMember(username) {
+    const current = state;
+    if (!current) return;
+    try {
+        const mine = await ensureAccount();
+        if (!mine) return;
+        const shares = await lockForMembers(mine, [username], await heldKeyBytes(current.room.id));
+        await api(roomUrl(current.room.id, "members"), { method: "POST", body: { key_id: current.keyId, add: shares } });
+        toast(`«${username}» به گروه اضافه شد.`, "ok");
+        clearTimeout(current.settingsTimer);
+        await loadSettings();
+        await loadPeople();
+        renderAddList();
+    } catch (error) {
+        toast(error.message || "خطا", "error");
+    }
+}
+
+// Removing someone means a new key for everybody else; the old messages go with the old key.
+async function removeMember(username) {
+    const current = state;
+    if (!current || !current.canEdit) return;
+    if (!window.confirm(`«${username}» از گروه حذف بشه؟ کلید گروه عوض می‌شه و همه‌ی پیام‌های قبلی پاک می‌شن.`)) return;
+    try {
+        const mine = await ensureAccount();
+        if (!mine) return;
+        const remaining = current.roster.map((m) => m.username).filter((name) => name !== username);
+        const bytes = box.newGroupKeyBytes();
+        const key = await box.useGroupKey(bytes);
+        const shares = await lockForMembers(mine, remaining, bytes);
+        const check = await box.makeCheck(key);
+        const made = await api(roomUrl(current.room.id, "key"), { method: "POST", body: { check_iv: check.iv, check_ciphertext: check.ciphertext, shares, remove: [username] } });
+        const room = current.room;
+        keys.set(room.id, { key, keyId: made.key_id });
+        photos.delete(room.id);
+        leaveRoom();
+        await refreshRooms().catch(() => {});
+        enterRoom(rooms.find((r) => r.id === room.id) || room);
+        toast(`«${username}» حذف شد و کلید گروه عوض شد.`, "ok", 5000);
+    } catch (error) {
+        toast(error.message || "خطا", "error");
+    }
+}
+
+$("leave-btn").addEventListener("click", async () => {
+    const current = state;
+    if (!current || !window.confirm("از این گروه بیرون بری؟")) return;
+    try {
+        await api(roomUrl(current.room.id, "members"), { method: "POST", body: { leave: true } });
+        keys.delete(current.room.id);
+        photos.delete(current.room.id);
+        leaveRoom();
+        await refreshRooms().catch(() => {});
+        showHome();
+        toast("از گروه بیرون اومدی.", "ok");
+    } catch (error) {
+        toast(error.message || "خطا", "error");
+    }
 });
 
 $("delete-room-btn").addEventListener("click", async () => {
     const current = state;
     if (!current) return;
-    const data = await ownerAction({ action: "delete_room", room: current.room.id, confirm: $("delete-room-confirm").value });
-    if (!data) return;
-    $("delete-room-confirm").value = "";
-    keys.delete(current.room.id);
-    photos.delete(current.room.id);
-    leaveRoom();
-    await refreshRooms().catch(() => {});
-    showHome();
-    toast("چت‌روم حذف شد.", "ok");
-});
-
-// ---------- the room password form ----------
-
-$("key-password").addEventListener("input", (event) => {
-    const length = event.target.value.length;
-    $("key-hint").textContent = length > 0 && length < box.SAFE_ROOM_PASSWORD
-        ? "رمز کوتاهه: اگه دیتابیس لو بره، ممکنه حدس زده بشه. «ساخت رمز تصادفی» امن‌تره."
-        : "";
-});
-
-$("key-generate").addEventListener("click", () => {
-    const password = box.generateRoomPassword();
-    $("key-password").value = password;
-    $("key-password2").value = password;
-    $("key-password").type = "text";     // so the owner can copy it
-    $("key-hint").textContent = "";
-});
-
-$("key-form").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const target = state ? state.room : gateRoom;
-    if (!target) return;
-    const password = $("key-password").value;
-    if (password.length < box.MIN_ROOM_PASSWORD) {
-        status(`رمز چت‌روم باید دست‌کم ${nf.format(box.MIN_ROOM_PASSWORD)} کاراکتر باشه.`, true);
-        return;
-    }
-    if (password !== $("key-password2").value) {
-        status("دو رمز یکی نیستن.", true);
-        return;
-    }
-    const button = event.submitter;
-    button.disabled = true;
-    button.classList.add("busy");
-    status("در حال ساخت کلید…");
     try {
-        const salt = box.toB64(box.randomBytes(16));
-        const key = await box.deriveKey(password, salt, box.PBKDF2_ITERATIONS);
-        const check = await box.makeCheck(key);
-        await api(roomUrl(target.id, "key"), {
-            method: "POST",
-            body: {
-                salt,
-                iterations: box.PBKDF2_ITERATIONS,
-                check_iv: check.iv,
-                check_ciphertext: check.ciphertext,
-            },
-        });
-        event.target.reset();
-        $("key-password").type = "password";
-        keys.delete(target.id);
-        photos.delete(target.id);
-        const wasInside = Boolean(state);
+        await api(roomUrl(current.room.id, "settings"), { method: "POST", body: { delete: $("delete-room-confirm").value } });
+        $("delete-room-confirm").value = "";
+        keys.delete(current.room.id);
+        photos.delete(current.room.id);
         leaveRoom();
         await refreshRooms().catch(() => {});
-        await openRoom(target.id);
-        status("رمز چت‌روم ثبت شد. حالا با رمز جدید باز کن و رمز رو حضوری به بقیه بده.");
-        if (wasInside) toast("رمز چت‌روم عوض شد و پیام‌های قبلی پاک شدن.", "ok", 5000);
+        showHome();
+        toast("گروه حذف شد.", "ok");
     } catch (error) {
-        status(error.message, true);
-    } finally {
-        button.disabled = false;
-        button.classList.remove("busy");
+        toast(error.message || "خطا", "error");
     }
 });
 

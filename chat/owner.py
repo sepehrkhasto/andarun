@@ -1,12 +1,11 @@
 """Owner tools: members, invites and the backup download. Staff only.
 
-GET  /api/owner/    members, open invites and rooms
+Groups are not managed here: every member can make groups, and the maker manages them.
+
+GET  /api/owner/    members and open invites
 POST /api/owner/    {"action": "invite", "hours": 48}
                     {"action": "revoke_invite", "id": N}
                     {"action": "deactivate" | "activate", "id": N}
-                    {"action": "create_room", "name": "...", "members": [ids]}
-                    {"action": "set_members", "room": N, "members": [ids]}
-                    {"action": "delete_room", "room": N, "confirm": "<room name>"}
 POST /backup/       downloads everything as one JSON file (a plain form post)
 
 Nothing here sees a plaintext message: the backup holds the same ciphertext
@@ -28,12 +27,13 @@ from accounts.models import Invite, User
 from accounts.ratelimit import HOUR, limit_per_user
 
 from .api import api_login_required, error, read_json
-from .models import Message, Room, RoomKey
+from .models import AccountKey, ChatRequest, KeyShare, MemberPhoto, Message, Room, RoomKey
 
 log = logging.getLogger("andarun.security")
 
 BACKUP_FORMAT = "andarun-backup"
-BACKUP_VERSION = 2
+BACKUP_VERSION = 4
+READABLE_BACKUP_VERSIONS = (2, 3, 4)   # 2: no private chats or account keys; 3: groups still had a typed password
 
 
 def staff_only(view):
@@ -57,10 +57,6 @@ def overview():
         }
         for u in User.objects.order_by("date_joined")
     ]
-    rooms = [
-        {"id": r.id, "name": r.name, "members": [m.id for m in r.members.all()]}
-        for r in Room.objects.prefetch_related("members")
-    ]
     invites = [
         {"id": i.id, "expires_at": i.expires_at.isoformat(), "created_at": i.created_at.isoformat()}
         for i in Invite.usable().order_by("-created_at")
@@ -68,7 +64,6 @@ def overview():
     return {
         "members": members,
         "invites": invites,
-        "rooms": rooms,
         "capacity": settings.ROOM_MAX_MEMBERS,
         "active": sum(1 for m in members if m["is_active"]),
     }
@@ -119,59 +114,10 @@ def owner(request):
             target.is_active = action == "activate"
             target.save(update_fields=["is_active"])
         log.warning("%s %r by %r", action, target.username, request.user.username)
-    elif action == "create_room":
-        name = data.get("name")
-        if not isinstance(name, str) or not 1 <= len(name.strip()) <= 60 or "\n" in name or "\r" in name:
-            return error("the name must be 1 to 60 characters on one line", 400)
-        if Room.objects.count() >= settings.MAX_ROOMS:
-            return error(f"at most {settings.MAX_ROOMS} rooms", 400)
-        ids = clean_ids(data.get("members"))
-        if ids is None:
-            return error("members must be a list of ids", 400)
-        with transaction.atomic():
-            room = Room.objects.create(name=name.strip(), retention_days=settings.MESSAGE_RETENTION_DAYS)
-            room.members.set(members_for(ids))
-        log.info("room %r created by %r", room.name, request.user.username)
-        result = {"room": room.id}
-
-    elif action == "set_members":
-        room = Room.objects.filter(id=data.get("room")).first()
-        ids = clean_ids(data.get("members"))
-        if room is None:
-            return error("no such room", 404)
-        if ids is None:
-            return error("members must be a list of ids", 400)
-        room.members.set(members_for(ids))
-        log.warning("members of room %r changed by %r", room.name, request.user.username)
-
-    elif action == "delete_room":
-        room = Room.objects.filter(id=data.get("room")).first()
-        if room is None:
-            return error("no such room", 404)
-        if data.get("confirm") != room.name:
-            return error("type the room name to confirm", 400)
-        if Room.objects.count() <= 1:
-            return error("the last room cannot be deleted", 400)
-        room.delete()
-        log.warning("room %r deleted by %r", room.name, request.user.username)
     else:
         return error("unknown action", 400)
 
     return JsonResponse({**overview(), **result})
-
-
-def clean_ids(value):
-    if not isinstance(value, list) or len(value) > 100:
-        return None
-    if any(isinstance(i, bool) or not isinstance(i, int) for i in value):
-        return None
-    return set(value)
-
-
-def members_for(ids):
-    """The chosen active accounts, plus every owner: the owner is in all rooms."""
-    chosen = User.objects.filter(id__in=ids, is_active=True)
-    return list(chosen) + list(User.objects.filter(is_staff=True).exclude(id__in=[u.id for u in chosen]))
 
 
 def build_backup():
@@ -186,7 +132,8 @@ def build_backup():
         "created_at": timezone.now().isoformat(),
         "rooms": [
             {
-                "name": r.name, "auto_join": r.auto_join, "retention_days": r.retention_days,
+                "name": r.name, "kind": r.kind, "pair": r.pair, "owner": r.owner.username if r.owner_id else None,
+                "auto_join": r.auto_join, "retention_days": r.retention_days,
                 "created_at": r.created_at.isoformat(),
                 "photo_iv": r.photo_iv, "photo_ciphertext": r.photo_ciphertext,
                 "members": sorted(m.username for m in r.members.all()),
@@ -207,6 +154,28 @@ def build_backup():
                 "date_joined": u.date_joined.isoformat(),
             }
             for u in User.objects.order_by("id")
+        ],
+        # the locked private keys (safe without the passphrase) and the profile photos
+        "account_keys": [
+            {
+                "user": k.user.username, "public_key": k.public_key, "salt": k.salt,
+                "iterations": k.iterations, "wrap_iv": k.wrap_iv, "wrapped_private": k.wrapped_private,
+                "created_at": k.created_at.isoformat(),
+            }
+            for k in AccountKey.objects.select_related("user")
+        ],
+        "key_shares": [
+            {"room": index[k.room_id], "user": sh.user.username, "sender": sh.sender.username,
+             "iv": sh.iv, "ciphertext": sh.ciphertext}
+            for k in keys.values() for sh in k.shares.select_related("user", "sender")
+        ],
+        "chat_requests": [
+            {"sender": c.sender.username, "receiver": c.receiver.username}
+            for c in ChatRequest.objects.select_related("sender", "receiver")
+        ],
+        "member_photos": [
+            {"room": index[p.room_id], "user": p.user.username, "iv": p.iv, "ciphertext": p.ciphertext}
+            for p in MemberPhoto.objects.select_related("user")
         ],
         "invites": [
             {

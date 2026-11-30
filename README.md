@@ -9,7 +9,7 @@ The name means "inside" in Persian: the private inner quarter of a traditional P
 ## Features
 
 - A chat list with several rooms (each with its own password, members and retention); sign-up only with a one-time invite code
-- Messages encrypted in the browser with AES-256-GCM; the key is derived from a shared room password with PBKDF2 and never leaves the browser
+- Messages encrypted in the browser with AES-256-GCM; each group has a random key locked for every member with their account key (no shared password), and never leaves the browser
 - Polling for new messages (no WebSocket), so it runs on simple hosts such as PythonAnywhere with SQLite
 - Messages expire after a period the room owner chooses
 - Reactions, replies, edit, delete, pin, polls, mentions and search inside the room; all of these are encrypted too, so the server cannot tell them from ordinary messages
@@ -35,7 +35,7 @@ python manage.py createsuperuser   # this account is the room owner
 python manage.py runserver
 ```
 
-Open <http://localhost:8000/>, log in, and set the room password. Encryption needs HTTPS or `localhost`: opening the site from another device over plain `http://` will not work.
+Open <http://localhost:8000/>, log in, and make your account passphrase, then create a group or ask someone for a private chat. Encryption needs HTTPS or `localhost`: opening the site from another device over plain `http://` will not work.
 
 Invite a friend:
 

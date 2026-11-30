@@ -12,8 +12,8 @@ Andarun is one encrypted chat room for a small, invite-only group (up to 8 peopl
 
 | Against | How |
 | --- | --- |
-| Someone who gets a copy of the database (host staff, a backup, a breach) | Messages are encrypted in the browser with AES-256-GCM before they are sent. The key comes from the room password with PBKDF2-SHA256 (600,000 rounds) and never leaves the browser. The database holds only ciphertext. |
-| Guessing the room password from a stolen database | The page can generate a random 25-character room password (about 124 bits), which no one can guess offline. A hand-picked room password may be as short as 6 characters, but then a stolen database could be attacked offline: PBKDF2 slows each guess, it does not stop a short password from being found. The page warns below 16 characters. |
+| Someone who gets a copy of the database (host staff, a backup, a breach) | Messages are encrypted in the browser with AES-256-GCM before they are sent. A group's key is 32 random bytes made by its maker and locked, for each member, with a key both can compute from their account keys (ECDH P-256 + HKDF-SHA256). Account private keys are locked with the member's passphrase (PBKDF2-SHA256, 600,000 rounds). The database holds only ciphertext, public keys and locked keys. |
+| Guessing a passphrase from a stolen database | There is no room password any more. The one secret is each member's account passphrase (at least 8 characters, a long one is much better): a stolen database lets someone try guesses offline, slowed by PBKDF2 but not stopped. |
 | Message length | Every message is padded to a multiple of 256 bytes before encryption; the server refuses unpadded messages. |
 | The server changing a message, showing it under another name, or replaying it | AES-GCM authenticates the text together with the sender's name and the key id; each message carries a random id inside the encryption. Altered, relabelled and replayed messages are flagged in the room. |
 | Deleted messages being recovered from the database file | SQLite `secure_delete` overwrites deleted rows. Messages expire after the period the owner sets (default 7 days). Changing the room password deletes all messages. |
@@ -27,13 +27,28 @@ Andarun is one encrypted chat room for a small, invite-only group (up to 8 peopl
 - Notifications work only while the app is open. They never contain the message, the sender or the room name.
 - The service worker keeps copies of static files only, never pages or the API.
 
+### Notes on groups, private chats, saved messages and profile photos (v3)
+
+- **Account key.** Each member has one ECDH P-256 key pair. The private half is encrypted in the browser with a passphrase (PBKDF2-SHA256, 600,000 rounds, AES-256-GCM); the server stores only the public key and the encrypted private key. The passphrase is asked for the first time a private chat or saved messages is opened, and is never sent. **There is no recovery:** a forgotten passphrase means the old private chats cannot be read (an admin can delete the key row, after which a new key pair is made and those chats start over).
+- **Groups.** Any member can make a group and becomes its owner. The owner picks the members (only people who already have an account key), and the browser locks the group key for each. Adding a person locks the same key for them; removing a person makes a new key, which deletes the old messages. The server sees who is in each group and its name.
+- **Private chat requests.** Everyone can see the list of usernames (and who has an account key). A private chat starts only when the other person accepts a request; until then neither side can open it.
+- **Private chat key.** Two members derive the same AES key from their key pairs (ECDH, then HKDF-SHA256 over both public keys). Nothing to type, and the server never holds it. Public keys are readable by every member (they are not secret).
+- **Saved messages** use a key derived from your own key pair, so only you can read them.
+- **Key changes.** If either person's key pair is replaced, the private chat cannot be opened any more; "rekey" starts it over and deletes the old messages. Private chats keep messages 30 days (saved messages: until you delete them).
+- **What the server still sees for private chats:** who talks to whom (the room has two members), the time and padded size of each message. Names of private chats are computed per member from the usernames.
+- **Profile photos** are small (128 px) images encrypted with each room's key, so only members of that room can see them; they are copied into each room the photo owner has opened on a device. Removing the photo, or a room-password change, deletes the room's copy. The original also stays in this browser's local storage.
+
+### Notes on channels
+
+- The «ساعت و هوای تهران» channel is public and read-only (not encrypted). Only the server talks to Open-Meteo (once every 10 minutes at most, a fixed URL, no key, no user data), so members' browsers and IP addresses never reach a third party and the CSP stays `connect-src 'self'`. The clock and date come from the browser.
+
 ### Not protected (limits of a web app)
 
 - **Real names.** Usernames are visible to every member and to the server. Sign-up requires confirming that the username is a pseudonym, but nobody can check it: pick a name that cannot be linked to you.
 - **A malicious or hacked server.** The same server sends the JavaScript that does the encryption. Whoever controls it could send a version that steals the room password. This is the limit of every browser-based end-to-end encryption; only a client installed separately (see the roadmap) removes it.
 - **Metadata.** The server knows the usernames, when each message was sent, when each member is online (polling), and the padded size of each message. The host's own logs see IP addresses.
 - **A member's device.** Anyone who can use an unlocked browser tab can read the room. The room locks after 15 minutes without activity and on reload.
-- **Removed members.** Someone who leaves still knows the old room password. The owner must change it; this also deletes the old messages from the server.
+- **Removed members.** Someone removed from a group by its owner no longer receives the new key (it is changed for everybody else and the old messages are deleted). Someone who *leaves* by themselves still holds the old key, as does a deactivated account; the owner should remove them to change the key.
 - **Availability.** The server can delete or withhold messages.
 
 ## OWASP Top 10:2025 checklist

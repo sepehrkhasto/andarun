@@ -5,6 +5,7 @@ from django.contrib.auth.hashers import identify_hasher
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
+from chat.models import Room
 from accounts.models import RateLimit, User
 
 PASSWORD = "a-long-Test-passphrase-42"
@@ -90,8 +91,10 @@ class AuthHardeningTests(TestCase):
     def test_large_bodies_are_refused(self):
         user = User.objects.create_user("ali", PASSWORD)
         self.client.force_login(user)
+        room = Room.objects.create(name="r")
+        room.members.add(user)
         body = json.dumps({"ciphertext": "A" * 70_000})
-        response = self.client.post(reverse("chat:api_messages", args=[1]), body, content_type="application/json")
+        response = self.client.post(reverse("chat:api_messages", args=[room.id]), body, content_type="application/json")
         self.assertIn(response.status_code, (400, 413))
 
 
